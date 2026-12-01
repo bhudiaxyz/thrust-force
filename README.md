@@ -1,6 +1,6 @@
 # Thrust Force
 
-A browser clone of the classic Thrust: tow the pod, crack the reactor, escape the planet.
+A browser-based variant of the classic Thrust: tow the pod, crack the reactor, escape the planet.
 
 It takes its inspiration from the classic Commodore Amiga-era thrust-and-gravity games, primarily Jeremy Smith's _Thrust_ (1986) and Stephan Wenzler's _Gravity Force_ (1989). Its look borrows from _Tron_ (1982), for the glowing neon lines that trace dark geometry, and from _Minecraft_ (2009), for the voxel blocks and pixel-art rock textures. The planets, art, sound and code here are all original.
 
