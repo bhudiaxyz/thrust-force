@@ -13,7 +13,9 @@
  *   - Options: music / sfx volume, quality tier override, stick thrust threshold, left-handed touch
  *     layout, colour-blind markers, hints, ghost, and the three assists.
  *   - Ghosts: a ghost is the ship's (x, y, angle) sampled every GHOST_DT seconds of planet time
- *     on the fastest completion. saveGhost / loadGhost store one per planet ('tf-ghost-<n>') as
+ *     on the fastest completion, and the fastest time per planet (bestTime). saveGhost /
+ *     loadGhost store one ghost per campaign planet ('tf-ghost-<n>') or daily planet
+ *     ('tf-ghost-d<yyyymmdd>') as
  *     base64 Int16 triples (x, y × 50, angle × 1000), about 5 kB for a 90 s run.
  *   - todaySeed(): yyyymmdd as a number, the daily planet's layout seed.
  *   - ghostPose interpolates the angle the short way round, so a ghost never spins when its
@@ -50,6 +52,8 @@ export interface Options {
 export interface SaveData {
     cleared: number;
     stars: Record<number, number>;
+    /** Fastest completion time (s) per campaign planet. */
+    bestTime: Record<number, number>;
     best: number;
     daily: Record<string, number>;
     seenHowto: boolean;
@@ -61,6 +65,7 @@ export const GHOST_DT = 0.1;
 const DEFAULTS: SaveData = {
     cleared: 0,
     stars: {},
+    bestTime: {},
     best: 0,
     daily: {},
     seenHowto: false,
@@ -102,6 +107,7 @@ function load(): SaveData {
 }
 
 export function persist() {
+    if (typeof window === "undefined") return; // headless (scripts/check.ts): nothing to store
     try {
         localStorage.setItem("tf-save", JSON.stringify(save));
     } catch {
@@ -109,13 +115,19 @@ export function persist() {
     }
 }
 
-/** Record a completed planet; returns true when it beats the stored stars. */
-export function recordResult(r: Result): boolean {
+/**
+ * Record a completed planet. better: it beats the stored stars; fastest: it beats the stored
+ * best time (or is the first); best: the best time before this run (undefined on a first clear).
+ */
+export function recordResult(r: Result) {
     save.cleared = Math.max(save.cleared, r.n);
     const better = r.stars > (save.stars[r.n] ?? -1);
     if (better) save.stars[r.n] = r.stars;
+    const best: number | undefined = save.bestTime[r.n];
+    const fastest = best === undefined || r.time < best;
+    if (fastest) save.bestTime[r.n] = r.time;
     persist();
-    return better;
+    return { better, fastest, best };
 }
 
 export function todaySeed(d = new Date()) {
@@ -129,7 +141,10 @@ export interface Ghost {
     samples: Int16Array; // x*50, y*50, a*1000 triples every GHOST_DT
 }
 
-export function saveGhost(n: number, time: number, samples: number[]) {
+/** Ghost storage key: a campaign planet number, or "d<yyyymmdd>" for a daily planet. */
+export type GhostKey = number | string;
+
+export function saveGhost(n: GhostKey, time: number, samples: number[]) {
     const q = new Int16Array(samples.length);
     for (let i = 0; i < samples.length; i++) q[i] = Math.round(samples[i] * (i % 3 === 2 ? 1000 : 50));
     let bin = "";
@@ -142,7 +157,7 @@ export function saveGhost(n: number, time: number, samples: number[]) {
     }
 }
 
-export function loadGhost(n: number): Ghost | null {
+export function loadGhost(n: GhostKey): Ghost | null {
     try {
         const raw = localStorage.getItem(`tf-ghost-${n}`);
         if (!raw) return null;

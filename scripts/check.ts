@@ -27,6 +27,8 @@
  *      reversed planet; a daily seed changes the layout deterministically.
  *  11. The ghost turns the short way across ±180°; thrust skips the death pause only after the
  *      first 0.7 s; a shot absorbed by the shield emits shieldHit and isn't fatal.
+ *  12. Respawn protection stops a shot and lapses; a turret that sees the ship arms, holds its
+ *      fire through the wind-up, then fires; the landing readout (ground, landOk); best times.
  *
  * Usage
  *   npm run check  (node --import ./scripts/ts-resolve.mjs scripts/check.ts). Prints
@@ -43,9 +45,9 @@ import assert from "node:assert/strict";
 import { difficulty, generateLevel, MAX_DIFFICULTY_AT, solidAt, type Difficulty } from "../src/world/level";
 import { COLORS, evenGlow, NEON_LUMA, PLANET_THEMES, themeFor } from "../src/core/palette";
 import { dailyName, PLANET_NAMES, planetName, tooSimilar } from "../src/world/names";
-import { Game, rod, type Input } from "../src/core/game";
+import { CFG, Game, rod, type Input, type Result } from "../src/core/game";
 import { classifyGpu } from "../src/render/tier";
-import { ghostPose, GHOST_DT, type Ghost } from "../src/core/save";
+import { ghostPose, GHOST_DT, recordResult, save, type Ghost } from "../src/core/save";
 import { BLOCK, blockAt } from "../src/render/rock";
 
 for (let n = 1; n <= 100; n++) {
@@ -359,10 +361,62 @@ for (let n = 1; n <= 100; n++) {
     sh.onEvent = (e) => e === "shieldHit" && shieldHits++;
     Object.assign(sh.ship, { x: sh.level.start.x, y: sh.level.start.y, vx: 0, vy: 0, a: 0 });
     sh.update(3 / 120, { ...idle, shield: true }); // raise the shield first
+    sh.guard = 0; // the shield must do the absorbing, not respawn protection
     sh.bullets.push({ x: sh.ship.x + 0.5, y: sh.ship.y, vx: 0, vy: 0, life: 1, enemy: true });
     sh.update(1 / 120, { ...idle, shield: true });
     assert.equal(shieldHits, 1);
     assert.equal(sh.phase, "play");
+}
+
+{
+    const idle: Input = { left: false, right: false, thrust: false, fire: false, shield: false };
+    // Respawn protection: an enemy shot just after a respawn isn't fatal; once it lapses, it is.
+    const g = new Game(1);
+    g.level.turrets.length = 0;
+    const shot = () => g.bullets.push({ x: g.ship.x + 0.4, y: g.ship.y, vx: 0, vy: 0, life: 1, enemy: true });
+    g.respawn();
+    shot();
+    g.update(1 / 120, idle);
+    assert.equal(g.phase, "play", "respawn protection should stop a shot");
+    g.guard = 0;
+    shot();
+    g.update(1 / 120, idle);
+    assert.equal(g.phase, "dead", "a shot after the protection lapses is fatal");
+
+    // Turret wind-up: a turret that sees the ship arms first (no shot), then fires CFG.windup later.
+    const tg = new Game(1);
+    const tu = tg.level.turrets[0];
+    tg.level.turrets.length = 0;
+    tg.level.turrets.push(tu);
+    tu.cooldown = 0;
+    const up = tu.up ? 1 : -1;
+    const hold = () => Object.assign(tg.ship, { x: tu.x, y: tu.y + 3 * up, vx: 0, vy: 0, a: 0 });
+    hold();
+    tg.update(1 / 120, idle);
+    assert.ok(tu.armed, "a turret that sees the ship arms");
+    for (let i = 0; i < 120 * (CFG.windup - 0.1); i++) (hold(), tg.update(1 / 120, idle));
+    assert.ok(!tg.bullets.some((b) => b.enemy), "no shot during the wind-up");
+    for (let i = 0; i < 120 * 0.2; i++) (hold(), tg.update(1 / 120, idle));
+    assert.ok(tg.bullets.some((b) => b.enemy), "fires after the wind-up");
+
+    // Landing readout: slow and upright over the ground → landOk; tilted → not.
+    const lg = new Game(1);
+    lg.level.turrets.length = 0;
+    const floor = lg.level.pod;
+    Object.assign(lg.ship, { x: floor.x + 4, y: floor.y + 1.2, vx: 0, vy: -1, a: 0 });
+    lg.update(1 / 120, idle);
+    assert.ok(lg.ground >= 0 && lg.ground < 2, `ground under the ship (${lg.ground})`);
+    assert.ok(lg.landOk, "slow and upright should read as a landing");
+    Object.assign(lg.ship, { x: floor.x + 4, y: floor.y + 1.2, vx: 0, vy: -1, a: 0.8 });
+    lg.update(1 / 120, idle);
+    assert.ok(!lg.landOk, "tilted should not read as a landing");
+
+    // Best time: the first clear sets it, a slower one keeps it, a faster one beats it.
+    const res = (time: number) => ({ ...lg.level, n: 77, time, stars: 1 }) as unknown as Result;
+    assert.deepEqual(recordResult(res(60)), { better: true, fastest: true, best: undefined });
+    assert.equal(recordResult(res(70)).fastest, false);
+    const r3 = recordResult(res(50));
+    assert.ok(r3.fastest && r3.best === 60 && save.bestTime[77] === 50, "faster clear sets a new best time");
 }
 
 console.log("check: ok");

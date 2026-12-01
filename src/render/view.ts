@@ -68,7 +68,8 @@ import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
-import type { Game } from "../core/game";
+import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
+import { CFG, type Game } from "../core/game";
 import { gateIn, gateOn, GATE_WARN, isAir, isRock, solidAt, type Level } from "../world/level";
 import { dotTexture, Effects, pointsLayer } from "../fx/effects";
 import type { TierSettings } from "./tier";
@@ -92,6 +93,34 @@ const WHITE = new THREE.Color(1, 1, 1);
 /** Rows per rock chunk: one InstancedMesh each, so off-screen chunks are culled. */
 const CHUNK = 24;
 const MARGIN = 12; // solid cells drawn beyond the grid's sides and bottom
+/** Tow rod: line segments (for the travelling pulse). */
+const ROD_N = 12;
+/** Camera pull-back near an unlatched pod (× distance), and how close counts as near. */
+const POD_ZOOM = 1.25,
+    POD_NEAR = 14;
+/** Heat shimmer: a full-screen pass that ripples the image around the engine while thrusting. */
+const SHIMMER = {
+    uniforms: {
+        tDiffuse: { value: null },
+        uCenter: { value: new THREE.Vector2(0.5, 0.5) },
+        uRadius: { value: 0.05 },
+        uAspect: { value: 1 },
+        uStrength: { value: 0 },
+        uTime: { value: 0 },
+    },
+    vertexShader: `varying vec2 vUv;
+        void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `uniform sampler2D tDiffuse;
+        uniform vec2 uCenter;
+        uniform float uRadius, uAspect, uStrength, uTime;
+        varying vec2 vUv;
+        void main() {
+            vec2 d = (vUv - uCenter) * vec2(uAspect, 1.0);
+            float fall = smoothstep(uRadius, 0.0, length(d)) * uStrength;
+            vec2 wob = vec2(sin(vUv.y * 140.0 + uTime * 23.0), cos(vUv.x * 120.0 + uTime * 19.0));
+            gl_FragColor = texture2D(tDiffuse, vUv + wob * 0.0022 * fall);
+        }`,
+};
 /** Camera distance from the playfield (landscape); stars use it to size their layers. */
 const CAM_Z = 34;
 /** Starfield layers: depth range, share of the tier's star count, point size and brightness. */
@@ -141,7 +170,15 @@ export class View {
     private podCrackle: (dt: number) => void;
     private rodLine: THREE.Line;
     private beamLine: THREE.Line;
-    private turrets: { grp: THREE.Group; barrel: THREE.Object3D }[] = [];
+    private turrets: { grp: THREE.Group; barrel: THREE.Object3D; eye: THREE.Mesh; glow: THREE.Sprite }[] = [];
+    /** Tractor beam: a soft cone from the ship to what it's draining. */
+    private beamCone: THREE.Mesh;
+    private reactorArcs!: THREE.Object3D;
+    private reactorCrackle: (dt: number) => void = () => {};
+    /** Camera pull-back factor (eases toward POD_ZOOM near an unlatched pod). */
+    private zoom = 1;
+    private shimmer: ShaderPass | null = null;
+    private shimmerOn = 0;
     private fuel: THREE.Group[] = [];
     private reactor = new THREE.Group();
     private pads: THREE.Mesh[] = [];
@@ -240,8 +277,34 @@ export class View {
         const lineMat = ([r, g, b]: RGB) =>
             new THREE.LineBasicMaterial({ color: new THREE.Color(r, g, b), toneMapped: false });
         const line = () => new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
-        this.rodLine = new THREE.Line(line(), lineMat(C.pod.rod));
+        // The rod is ROD_N segments with vertex colours: brighter as it strains, with a pulse
+        // running along it.
+        const rodGeo = new THREE.BufferGeometry();
+        rodGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array((ROD_N + 1) * 3), 3));
+        rodGeo.setAttribute("color", new THREE.BufferAttribute(new Float32Array((ROD_N + 1) * 3), 3));
+        this.rodLine = new THREE.Line(
+            rodGeo,
+            new THREE.LineBasicMaterial({ vertexColors: true, toneMapped: false })
+        );
         this.beamLine = new THREE.Line(line(), lineMat(C.pod.beam));
+        // Beam cone: open, apex at the ship, unit length along +y (scaled to reach the target).
+        const coneGeo = new THREE.CylinderGeometry(0.12, 0.85, 1, 18, 1, true);
+        coneGeo.translate(0, 0.5, 0);
+        this.beamCone = new THREE.Mesh(
+            coneGeo,
+            new THREE.MeshBasicMaterial({
+                color: new THREE.Color(...C.fx.beamCone),
+                transparent: true,
+                opacity: 0.55,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false,
+                side: THREE.DoubleSide,
+                toneMapped: false,
+            })
+        );
+        this.beamCone.visible = false;
+        this.beamCone.frustumCulled = false;
+        this.scene.add(this.beamCone);
         this.rodLine.frustumCulled = this.beamLine.frustumCulled = false;
         this.scene.add(this.rodLine, this.beamLine);
 
@@ -259,6 +322,11 @@ export class View {
         this.composer.addPass(new RenderPass(this.scene, this.camera));
         this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.75, 0.38, 0.82);
         if (ts.bloom) this.composer.addPass(this.bloom);
+        if (ts.shimmer) {
+            this.shimmer = new ShaderPass(SHIMMER);
+            this.shimmer.enabled = false;
+            this.composer.addPass(this.shimmer);
+        }
         this.composer.addPass(new OutputPass());
         this.resize();
         addEventListener("resize", () => this.resize());
@@ -392,11 +460,11 @@ export class View {
 
         // Turrets: dome + barrel, flipped for ceiling mounts.
         this.turrets = lv.turrets.map((t) => {
-            const { group: g, barrel } = turretModel();
+            const { group: g, barrel, eye, glow } = turretModel();
             g.position.set(t.x, t.y, 0);
             if (!t.up) g.rotation.z = Math.PI;
             this.levelGroup.add(g);
-            return { grp: g, barrel };
+            return { grp: g, barrel, eye, glow };
         });
 
         // Landing pads: glowing slabs on their floors.
@@ -442,6 +510,8 @@ export class View {
         this.reactor.clear();
         const reactor = reactorModel();
         this.reactorCore = reactor.core;
+        this.reactorArcs = reactor.arcs;
+        this.reactorCrackle = reactor.crackle;
         this.reactor.add(reactor.group, this.reactorLight);
         this.reactorLight.position.set(0, 2, 2);
         this.reactor.position.set(lv.reactor.x, lv.reactor.y, 0);
@@ -534,12 +604,44 @@ export class View {
      * shield, tow or explosion doesn't stall on a shader compile mid-game.
      */
     async warmup() {
-        const hidden = [this.flame, this.shield, this.rodLine, this.beamLine, this.ghost, ...this.fx.hiddenObjects()];
+        const hidden = [
+            this.flame,
+            this.shield,
+            this.rodLine,
+            this.beamLine,
+            this.beamCone,
+            this.ghost,
+            ...this.fx.hiddenObjects(),
+        ];
         const was = hidden.map((o) => o.visible);
         hidden.forEach((o) => (o.visible = true));
         this.fx.setDebrisWarm(true);
+        // One of every fixture model, so materials only later planets use (mines from 11, gates
+        // from 21, a critical reactor's lightning) are compiled now, not mid-game.
+        const samples = new THREE.Group();
+        const reactor = reactorModel();
+        reactor.arcs.visible = true;
+        samples.add(
+            mineModel(),
+            gateModel(4).group,
+            turretModel().group,
+            fuelModel(),
+            padModel(),
+            beaconModel().group,
+            reactor.group
+        );
+        samples.position.copy(this.camera.position).setZ(0);
+        this.scene.add(samples);
+        if (this.shimmer) this.shimmer.enabled = true;
         await this.renderer.compileAsync(this.scene, this.camera);
         this.composer.render(0); // also builds the post-processing programs and targets
+        if (this.shimmer) this.shimmer.enabled = false;
+        this.scene.remove(samples);
+        samples.traverse((o) => {
+            const m = o as THREE.Mesh;
+            m.geometry?.dispose();
+            (m.material as THREE.Material | undefined)?.dispose();
+        });
         hidden.forEach((o, k) => (o.visible = was[k]));
         this.fx.setDebrisWarm(false);
     }
@@ -618,7 +720,8 @@ export class View {
         this.flame.visible = g.thrusting;
         this.flame.scale.set(1, 0.8 + Math.random() * 0.6, 1);
         this.flame.position.y = -0.4 - this.flame.scale.y * 0.5;
-        this.shield.visible = g.shielding;
+        // Respawn protection shows as the shield ring, blinking.
+        this.shield.visible = g.shielding || (g.guard > 0 && Math.floor(this.time * 12) % 2 === 0);
         this.shield.rotation.z = this.time * 3;
         this.shipLight.position.set(s.x, s.y, 7);
         this.sun.target.position.set(s.x, s.y, 0);
@@ -639,14 +742,44 @@ export class View {
         this.pod.position.set(p.x, p.y, 0);
         this.pod.rotation.y = this.time;
         if (this.pod.visible) this.podCrackle(dt);
-        this.setLine(this.rodLine, s, p, p.attached && alive);
+        this.updateRod(g, p.attached && alive);
         this.setLine(this.beamLine, s, g.beam ?? s, !!g.beam && alive);
+        this.beamCone.visible = !!g.beam && alive;
+        if (g.beam && alive) {
+            const bx = g.beam.x - s.x,
+                by = g.beam.y - s.y;
+            const len = Math.hypot(bx, by) || 1;
+            this.beamCone.position.set(s.x, s.y, 0);
+            this.beamCone.rotation.set(0, 0, Math.atan2(by, bx) - Math.PI / 2);
+            this.beamCone.scale.set(1, len, 1);
+            (this.beamCone.material as THREE.MeshBasicMaterial).opacity = 0.4 + 0.2 * Math.sin(this.time * 20);
+            // Motes stream up the beam from the cell into the ship.
+            if (Math.random() < 0.7) {
+                const sp = 6 + Math.random() * 3;
+                this.fx.mote(
+                    g.beam.x + (Math.random() - 0.5) * 0.8,
+                    g.beam.y + 0.3,
+                    (-bx / len) * sp,
+                    (-by / len) * sp,
+                    C.fx.fuel,
+                    len / sp
+                );
+            }
+        }
 
         lv.turrets.forEach((t, k) => {
             const { grp, barrel } = this.turrets[k];
             grp.visible = t.alive;
             const ang = Math.atan2(s.y - t.y, s.x - t.x) - Math.PI / 2 - grp.rotation.z;
             barrel.rotation.z = Math.max(-1.3, Math.min(1.3, Math.atan2(Math.sin(ang), Math.cos(ang))));
+            // Winding up to fire: the eye flares and the danger glow swells.
+            const { eye, glow } = this.turrets[k];
+            const w = t.armed ? 1 - Math.max(0, t.cooldown) / CFG.windup : 0;
+            const e = C.fixture.turretEye,
+                f = 1 + 2.5 * w;
+            (eye.material as THREE.MeshBasicMaterial).color.setRGB(e[0] * f, e[1] * f, e[2] * f);
+            glow.material.opacity = 0.55 + 0.45 * w;
+            glow.scale.setScalar(2.4 + 1.6 * w);
         });
         lv.fuel.forEach((f, k) => {
             this.fuel[k].visible = f.amount > 0;
@@ -707,6 +840,13 @@ export class View {
         this.reactorLight.intensity = 20 + 60 * pulse;
         this.reactor.visible = !(crit && g.critical === 0);
         if (crit) this.fx.shake = Math.max(this.fx.shake, 0.15);
+        // Critical: lightning off the core, and the planet's neon edges bleed to red as time runs out.
+        this.reactorArcs.visible = crit;
+        if (crit) this.reactorCrackle(dt);
+        const red = crit ? (1 - g.critical / CFG.reactorTime) * (0.6 + 0.4 * pulse) : 0;
+        const [er, eg, eb] = this.neon,
+            [cr, cg, cb] = C.fixture.criticalEdge;
+        this.stripMat.color.setRGB(er + (cr - er) * red, eg + (cg - eg) * red, eb + (cb - eb) * red);
 
         // Bullets.
         const bp = this.bullets.geometry.attributes.position.array as Float32Array;
@@ -728,7 +868,10 @@ export class View {
 
         // Chase camera: lead with velocity, look slightly up from below for depth, shake.
         const aspect = this.camera.aspect;
-        const z = aspect < 1 ? 30 / Math.max(aspect, 0.5) : CAM_Z;
+        // Pull back a little near an unlatched pod, so lining up the beam is easier.
+        const nearPod = !p.attached && alive && Math.hypot(p.x - s.x, p.y - s.y) < POD_NEAR;
+        this.zoom += ((nearPod ? POD_ZOOM : 1) - this.zoom) * Math.min(1, dt * 2);
+        const z = (aspect < 1 ? 30 / Math.max(aspect, 0.5) : CAM_Z) * this.zoom;
         // Keep the view inside the built rock (MARGIN beyond the sides and bottom) whatever the
         // screen shape: the visible half-size at the rock's back faces (z −1.5) depends on aspect,
         // so a tall portrait or wide landscape screen (full screen vs browser bars) stops earlier.
@@ -750,10 +893,61 @@ export class View {
         const sh = this.fx.shake;
         this.camera.lookAt(c.x + (Math.random() - 0.5) * sh, c.y + 4 + (Math.random() - 0.5) * sh, 0);
 
+        if (this.shimmer) {
+            this.shimmerOn += ((g.thrusting && alive ? 1 : 0) - this.shimmerOn) * Math.min(1, dt * 6);
+            this.shimmer.enabled = this.shimmerOn > 0.02;
+            if (this.shimmer.enabled) {
+                const u = this.shimmer.uniforms;
+                this.tmpP.set(s.x + Math.sin(s.a) * 1.4, s.y - Math.cos(s.a) * 1.4, 0).project(this.camera);
+                (u.uCenter.value as THREE.Vector2).set(this.tmpP.x * 0.5 + 0.5, this.tmpP.y * 0.5 + 0.5);
+                u.uRadius.value = 1.3 / (2 * z * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)));
+                u.uAspect.value = aspect;
+                u.uStrength.value = this.shimmerOn;
+                u.uTime.value = this.time;
+            }
+        }
+
         setRockTime(this.rockMat, this.time);
         this.fx.update(dt, lv, c.x, c.y + 4, s.y < lv.h - 40);
 
         this.composer.render(dt);
+    }
+
+    /** A glowing scorch where a shot hit rock (Effects.scorch). */
+    scorch(x: number, y: number) {
+        this.fx.scorch(x, y);
+    }
+
+    /** World point (x, y, 0) → normalised device coordinates (-1..1, y up) for the HUD markers. */
+    project(x: number, y: number, out: { x: number; y: number }) {
+        this.tmpP.set(x, y, 0).project(this.camera);
+        out.x = this.tmpP.x;
+        out.y = this.tmpP.y;
+    }
+
+    /** Tow rod: ROD_N segments, brighter as it strains (pod and ship moving apart), with a pulse. */
+    private updateRod(g: Game, on: boolean) {
+        this.rodLine.visible = on;
+        if (!on) return;
+        const s = g.ship,
+            p = g.pod;
+        const strain = Math.min(1, Math.hypot(p.vx - s.vx, p.vy - s.vy) / 6);
+        const pos = this.rodLine.geometry.attributes.position.array as Float32Array;
+        const col = this.rodLine.geometry.attributes.color.array as Float32Array;
+        const [r, gg, b] = C.pod.rod;
+        const ph = (this.time * 1.6) % 1;
+        for (let i = 0; i <= ROD_N; i++) {
+            const f = i / ROD_N;
+            pos[i * 3] = s.x + (p.x - s.x) * f;
+            pos[i * 3 + 1] = s.y + (p.y - s.y) * f;
+            pos[i * 3 + 2] = 0;
+            const v = 0.5 + 0.8 * strain + 1.2 * Math.exp(-((f - ph) ** 2) / 0.006);
+            col[i * 3] = r * v;
+            col[i * 3 + 1] = gg * v;
+            col[i * 3 + 2] = b * v;
+        }
+        this.rodLine.geometry.attributes.position.needsUpdate = true;
+        this.rodLine.geometry.attributes.color.needsUpdate = true;
     }
 
     private setLine(l: THREE.Line, a: { x: number; y: number }, b: { x: number; y: number }, on: boolean) {

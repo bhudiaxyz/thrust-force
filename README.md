@@ -2,9 +2,9 @@
 
 A browser clone of the classic Thrust: tow the pod, crack the reactor, escape the planet.
 
-Thrust Force is a gravity-and-inertia cave shooter built with Three.js, TypeScript and Vite. Steer a heavy little ship down a winding shaft into a hostile planet, latch onto the pod with your tractor beam, and haul it back out to space while it swings on its tow rod. Every gram of momentum is yours to manage: overshoot a turn and you meet the rock. A hundred procedurally generated planets climb from a five-planet warm-up to heavy gravity, deep twisting shafts, homing mines, laser gates and sharp-shooting turrets, all in glowing neon over voxel rock. It plays in the browser on desktop, tablet and phone, and installs as an app for offline play.
-
 It takes its inspiration from the classic Commodore Amiga-era thrust-and-gravity games, primarily Jeremy Smith's _Thrust_ (1986) and Stephan Wenzler's _Gravity Force_ (1989). Its look borrows from _Tron_ (1982), for the glowing neon lines that trace dark geometry, and from _Minecraft_ (2009), for the voxel blocks and pixel-art rock textures. The planets, art, sound and code here are all original.
+
+Thrust Force is a gravity-and-inertia cave shooter built with Three.js, TypeScript and Vite. Steer a heavy little ship down a winding shaft into a hostile planet, latch onto the pod with your tractor beam, and haul it back out to space while it swings on its tow rod. Every gram of momentum is yours to manage: overshoot a turn and you meet the rock. A hundred procedurally generated planets climb from a five-planet warm-up to heavy gravity, deep twisting shafts, homing mines, laser gates and sharp-shooting turrets, all in glowing neon over voxel rock. It plays in the browser on desktop, tablet and phone, and installs as an app for offline play.
 
 ## Highlights
 
@@ -93,4 +93,4 @@ Every menu is tappable. The joypad sits in the bottom-left corner and the button
 
 ## License
 
-Released under the [MIT License](LICENSE).
+Released under the [MIT License](LICENSE). _Thrust_ is a trademark of its owners; this is an independent, non-commercial homage.  All levels, names, characters, art, sound and music are original and generated in code.

@@ -201,10 +201,14 @@ function onEvent(e: GameEvent, x: number, y: number) {
     const buzz = BUZZ[e];
     if (buzz) navigator.vibrate?.(buzz);
     if (e === "land") view.landed(0.6);
+    if (e === "hit") view.scorch(x, y);
     if (e === "shieldHit") flashEdge();
     if (e === "complete") setTimeout(showSummary, 1400);
     if (e === "gameover") setPause(true);
 }
+
+/** World → screen for the HUD's edge markers. */
+const project = (x: number, y: number, out: { x: number; y: number }) => view.project(x, y, out);
 
 /** A brief red flash around the screen edges (shield took a hit). */
 function flashEdge() {
@@ -334,11 +338,11 @@ function showSummary() {
     if (!g || !g.result || g.phase !== "complete") return;
     const r = g.result;
     if (mode === "campaign") {
-        const better = recordResult(r);
+        const { better, fastest, best } = recordResult(r);
         if (save.options.ghost && (!ghost || r.time < ghost.time)) saveGhost(r.n, r.time, rec);
         showSheet({
             title: `Planet ${r.n}: ${r.name} cleared`,
-            body: summaryBody(r, better),
+            body: summaryBody(r, better, { best, fastest }),
             actions: [
                 { label: "Main menu", action: showMenu },
                 { label: "Next planet", kbd: "Enter", primary: true, action: () => (closeSheet(), g.next()) },
@@ -350,6 +354,7 @@ function showSummary() {
         save.daily[DAILY_KEY] = Math.max(prev, g.score);
         save.best = Math.max(save.best, g.score);
         persist();
+        if (save.options.ghost && (!ghost || r.time < ghost.time)) saveGhost(`d${DAILY_SEED}`, r.time, rec);
         showSheet({
             title: `Daily planet: ${r.name} cleared`,
             body: summaryBody(r, g.score > prev),
@@ -537,7 +542,7 @@ function hints(g: Game) {
 function onPlanetLoaded(g: Game) {
     introFor = g.level;
     showIntro(g.level, themeFor(g.levelNo).name, mode === "daily" ? "Daily planet" : `Planet ${g.levelNo}`);
-    ghost = mode === "campaign" && save.options.ghost ? loadGhost(g.levelNo) : null;
+    ghost = save.options.ghost ? loadGhost(mode === "daily" ? `d${DAILY_SEED}` : g.levelNo) : null;
     rec = [];
     recNext = 0;
 }
@@ -576,7 +581,7 @@ function frame(now: number) {
         if (game.level !== introFor) onPlanetLoaded(game);
         if (game.assist.slow) dt *= 0.75;
         game.update(dt, steer(game.ship.a));
-        drawHud(game);
+        drawHud(game, project);
         hints(game);
         recordGhost(game);
         const gp = ghost ? ghostPose(ghost, game.time) : null;

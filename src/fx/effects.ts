@@ -10,7 +10,10 @@
  *   - Effects(scene, tierSettings): builds the pooled objects once (spark Points, debris
  *     InstancedMesh, 6 rings, flash PointLight, optional dust Points) and adds them to the scene.
  *   - burst(x, y, n, speed, rgb, life): n sparks in random directions.
- *   - exhaust(x, y, vx, vy): one spark shot backwards out of the engine.
+ *   - exhaust(x, y, vx, vy): one spark shot backwards out of the engine. mote(x, y, vx, vy, rgb,
+ *     life): one spark at an exact velocity (the tractor beam's stream).
+ *   - scorch(x, y): a glow where a shot hit rock, on the voxel's front face, cooling amber → red
+ *     → gone over SCORCH_LIFE (1.4 s); a round-robin pool of SCORCH_N (32).
  *   - explode(x, y, big): layered voxel explosion — wall flash, white-hot / amber / red / neon
  *     sparks, two shockwave rings, and tumbling cubes (mostly embers cooling white → amber → red
  *     → soot via COLORS.ember, plus hull-grey and neon chunks) that bounce off rock.
@@ -54,6 +57,9 @@ const TRAIL_N = 36,
     TRAIL_LIFE = 0.45; // seconds a trail point lives: the tail fades and breaks up behind the engine
 /** Cave dust volume (world units) wrapped around the camera. */
 const DUST_BOX: [number, number] = [60, 44];
+/** Scorch marks kept at once, and how long each glows (s). */
+const SCORCH_N = 32,
+    SCORCH_LIFE = 1.4;
 /** Motes per dust clump, the clump radius, and how faint clumps are (colour scale). */
 const CLUMP_N = 8,
     CLUMP_R = 0.7,
@@ -117,6 +123,10 @@ export class Effects {
     private rings: { mesh: THREE.Mesh; life: number; max: number; size: number }[] = [];
     private flash = new THREE.PointLight(C.light.flash, 0, 40, 1.4);
     private dust: THREE.Points | null = null;
+    // Scorch glows (round-robin pool) and their remaining life.
+    private scorches: THREE.Points;
+    private slife = new Float32Array(SCORCH_N);
+    private sn = 0;
     // Dust clumps: centres (x, y, z) per clump, mote offsets (radius, angle, z, spin) per mote, a
     // colour source per clump (0 neon, 1 rock, 2 ore, 3 crystal) and a brightness per mote.
     private clumps: THREE.Points;
@@ -171,6 +181,9 @@ export class Effects {
             scene.add(mesh);
         }
         scene.add(this.sparks, this.debris, this.flash);
+        this.scorches = pointsLayer(SCORCH_N, 0.8, tex);
+        this.scorches.geometry.setDrawRange(0, SCORCH_N);
+        scene.add(this.scorches);
 
         // Engine trails: triangle-strip ribbons, additive and HDR so they glow, fading to the tail.
         for (let t = 0; t < 2; t++) {
@@ -342,10 +355,13 @@ export class Effects {
         this.debris.count = on ? 1 : this.dn;
     }
 
+    /** n sparks in random directions; returns the pool slot of the last one. */
     burst(x: number, y: number, n: number, speed: number, rgb: RGB, life = 1) {
+        let last = 0;
         const pos = this.sparks.geometry.attributes.position.array as Float32Array;
         for (let k = 0; k < n; k++) {
             const i = this.pn < this.maxP ? this.pn++ : Math.floor(Math.random() * this.maxP);
+            last = i;
             const a = Math.random() * Math.PI * 2,
                 v = speed * (0.2 + Math.random());
             pos[i * 3] = x;
@@ -359,15 +375,35 @@ export class Effects {
             this.pcol[i * 3 + 2] = rgb[2];
         }
         if (n > 30) this.shake = Math.max(this.shake, n / 80);
+        return last;
     }
 
     /** One exhaust spark at the engine, moving with the ship plus a backward kick (dx, dy). */
     exhaust(x: number, y: number, vx: number, vy: number) {
-        this.burst(x, y, 1, 2, C.fx.exhaust, 0.35);
-        const i = Math.min(this.pn, this.maxP) - 1;
+        const i = this.burst(x, y, 1, 2, C.fx.exhaust, 0.35);
         this.pv[i * 2] += vx;
         this.pv[i * 2 + 1] += vy;
     }
+
+    /** One spark moving at (vx, vy) exactly (the tractor beam's stream of motes). */
+    mote(x: number, y: number, vx: number, vy: number, rgb: RGB, life: number) {
+        const i = this.burst(x, y, 1, 0, rgb, life);
+        this.pv[i * 2] = vx;
+        this.pv[i * 2 + 1] = vy;
+    }
+
+    /** A glowing scorch where a shot hit rock, on the voxel's front face; cools and fades. */
+    scorch(x: number, y: number) {
+        const k = this.sn++ % SCORCH_N;
+        const pos = this.scorches.geometry.attributes.position.array as Float32Array;
+        pos[k * 3] = x;
+        pos[k * 3 + 1] = y;
+        pos[k * 3 + 2] = 1.55;
+        this.slife[k] = SCORCH_LIFE;
+        this.scorches.geometry.attributes.position.needsUpdate = true;
+    }
+
+
 
     /** nearRock: the blast is against a wall, so some debris is chunks of that rock. */
     explode(x: number, y: number, big: boolean, nearRock = false) {
@@ -435,6 +471,7 @@ export class Effects {
         }
         if (this.dust) this.updateDust(dt, camX, camY, inside);
         this.updateClumps(dt, camX, camY, inside);
+        this.updateScorches(dt);
     }
 
     private updateSparks(dt: number, gravity: number) {
@@ -533,6 +570,20 @@ export class Effects {
             dp[k + 1] = ((((y - oy) % bh) + bh) % bh) + oy;
         }
         dust.geometry.attributes.position.needsUpdate = true;
+    }
+
+    /** Cool the scorch glows: amber-hot, then red, then gone (life², so they fade fast at first). */
+    private updateScorches(dt: number) {
+        const col = this.scorches.geometry.attributes.color.array as Float32Array;
+        const [r, g, b] = C.fx.scorch;
+        for (let k = 0; k < SCORCH_N; k++) {
+            const f = Math.max(0, (this.slife[k] -= dt) / SCORCH_LIFE);
+            const v = f * f;
+            col[k * 3] = r * v;
+            col[k * 3 + 1] = g * v * f; // green drops faster: it reddens as it cools
+            col[k * 3 + 2] = b * v * f;
+        }
+        this.scorches.geometry.attributes.color.needsUpdate = true;
     }
 
     /** Drift clump centres (wrapped around the camera like the motes) and swirl each clump's motes. */

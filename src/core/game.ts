@@ -26,6 +26,12 @@
  *   - rod(a, ma, b, mb, len) (rigid constraint, position + velocity projection by inverse mass)
  *     and hull(x, y, a) (six collision points) are exported for checks.
  *   - A shot absorbed by the shield emits 'shieldHit' (main.ts flashes the screen edges).
+ *   - Respawn protection: for CFG.spawnGuard (1.5 s) after a respawn (guard), enemy shots, mines
+ *     and laser gates can't hurt the ship; rock, turret bodies and the reactor still can.
+ *   - Turret wind-up: a turret that spots the ship arms (Turret.armed, its eye glows) and fires
+ *     CFG.windup (0.6 s) later only if it still sees it, so no shot comes without warning.
+ *   - Landing readout: each step sets ground (rock 0..4 below the rear, or -1) and landOk (slow and
+ *     upright enough to land), for the HUD.
  *   - Faster restarts: after CFG.skipDeathAfter (0.7 s) of the death pause, thrust or fire skips
  *     the rest.
  *
@@ -137,6 +143,8 @@ export const CFG = {
     checkpointReach: 5, // how close a switchback must be passed to count
     mineSight: 12,
     mineSpeed: 2.4,
+    spawnGuard: 1.5, // seconds after a respawn when shots, mines and gates can't hurt the ship
+    windup: 0.6, // seconds a turret's eye glows between spotting the ship and firing
 };
 const STEP = 1 / 120;
 
@@ -207,6 +215,12 @@ export class Game {
     checkpoint = -1;
     /** Landed on a pad this step (for the pad glow). */
     onPad = false;
+    /** Respawn protection left (s): enemy shots, mines and gates can't hurt the ship. */
+    guard = 0;
+    /** Rock below the ship's rear, in gravity's direction: distance (0..4), or -1 if further. */
+    ground = -1;
+    /** Would touching down now land (slow enough and upright enough)? For the landing readout. */
+    landOk = false;
     result: Result | null = null;
     stats: RunStats = { planets: 0, pods: 0, reactors: 0, turrets: 0, mines: 0, deaths: 0, time: 0 };
     /** Layout seed override (daily planet); undefined = the planet's own seed. */
@@ -252,6 +266,7 @@ export class Game {
         this.fuel = Math.max(this.fuel, 40);
         this.bullets = [];
         this.phase = "play";
+        this.guard = CFG.spawnGuard;
     }
 
     say(msg: string, t = 2.5) {
@@ -324,6 +339,7 @@ export class Game {
 
         this.time += h;
         this.stats.time += h;
+        this.guard -= h;
         // "Down" is the way gravity pulls: -1 on reversed-gravity planets. Upright = nose away from it.
         const down = lv.gravity >= 0 ? 1 : -1;
         const upright = down > 0 ? 0 : Math.PI;
@@ -353,6 +369,15 @@ export class Game {
             pod.y += pod.vy * h;
             rod(s, 1, pod, CFG.podMass, pod.len);
         }
+
+        // Landing readout: rock within 4 units below the rear, and whether a touchdown would land.
+        this.ground = -1;
+        for (let d = 0; d <= 4; d += 0.5)
+            if (solidAt(lv, s.x, s.y - (0.6 + d) * down)) {
+                this.ground = d;
+                break;
+            }
+        this.landOk = Math.hypot(s.vx, s.vy) < 5 && Math.abs(wrap(s.a - upright)) < 0.45;
 
         // Tractor beam.
         this.beam = null;
@@ -430,7 +455,7 @@ export class Game {
             if (d < 1.1) {
                 m.alive = false;
                 this.emit("boom", m);
-                if (!this.shielding) return this.die();
+                if (!this.shielding && this.guard <= 0) return this.die();
                 this.stats.mines++;
                 this.addScore(200);
             }
@@ -441,11 +466,22 @@ export class Game {
         if (this.stun <= 0) {
             for (const tu of lv.turrets) {
                 if (!tu.alive || (tu.cooldown -= h) > 0) continue;
-                tu.cooldown = lv.diff.turretInterval * (0.7 + Math.random() * 0.6);
                 const dx = s.x - tu.x,
                     dy = s.y - tu.y;
                 const d = Math.hypot(dx, dy);
-                if (d > lv.diff.turretRange || (tu.up ? dy < -0.5 : dy > 0.5) || !lineOfSight(lv, tu, s)) continue;
+                const sees = d <= lv.diff.turretRange && !(tu.up ? dy < -0.5 : dy > 0.5) && lineOfSight(lv, tu, s);
+                // Fair warning: a turret that spots the ship arms first (its eye glows for
+                // CFG.windup), then fires if it can still see it.
+                if (!tu.armed) {
+                    if (sees) {
+                        tu.armed = true;
+                        tu.cooldown = CFG.windup;
+                    } else tu.cooldown = lv.diff.turretInterval * (0.7 + Math.random() * 0.6);
+                    continue;
+                }
+                tu.armed = false;
+                tu.cooldown = lv.diff.turretInterval * (0.7 + Math.random() * 0.6);
+                if (!sees) continue;
                 const sp = lv.diff.bulletSpeed;
                 // Leading turrets aim where the ship will be when the shot arrives.
                 const lead = tu.lead ? d / sp : 0;
@@ -506,7 +542,7 @@ export class Game {
                 }
         // Laser gates: an active beam destroys whatever crosses it (shields don't help).
         for (const g of lv.gates) {
-            if (!gateOn(g, this.time)) continue;
+            if (!gateOn(g, this.time) || this.guard > 0) continue;
             const crosses = (x: number, y: number) => Math.abs(y - g.y) < 0.35 && x > g.x0 && x < g.x1;
             if (pts.some(([x, y]) => crosses(x, y)) || (pod.attached && crosses(pod.x, pod.y))) return this.die();
         }
@@ -573,7 +609,7 @@ export class Game {
             }
             if (b.enemy) {
                 if (this.phase !== "play" || dist(b, s) > 1) return true;
-                if (!this.shielding) this.die();
+                if (!this.shielding && this.guard <= 0) this.die();
                 else this.emit("shieldHit", b);
                 return false;
             }

@@ -13,7 +13,8 @@
  *     preview call each frame.
  *   - turretModel() (dome, eye, barrel; returns the barrel), mineModel() (eye named
  *     "eye"), gateModel(width) (emitters at both ends, returns the beam and its material),
- *     fuelModel(), reactorModel() (returns the core), padModel() (a mesh resting on the
+ *     fuelModel(), reactorModel() (returns the core, and lightning arcs + crackle(dt) that View
+ *     shows while it's critical), padModel() (a mesh resting on the
  *     origin), beaconModel().
  *
  * Usage
@@ -239,7 +240,7 @@ export function turretModel() {
     glow.position.set(0, -0.25, -0.5);
     const group = new THREE.Group();
     group.add(glow, dome, eye, barrel);
-    return { group, barrel };
+    return { group, barrel, eye, glow };
 }
 
 /** Mine: spiked dark sphere, a pulsing eye ("eye") and a red danger glow ("halo"). */
@@ -340,8 +341,22 @@ export function reactorModel() {
     chimney.position.set(1.2, 1.9, -0.4);
     base.castShadow = dome.castShadow = chimney.castShadow = true;
     const group = new THREE.Group();
-    group.add(base, dome, core, chimney);
-    return { group, core };
+    // Critical: lightning leaps from the core across the dome (hidden until View shows it).
+    const a = new THREE.Vector3();
+    const { lines: arcs, crackle } = lightning(5, C.fixture.reactorArc, (_k, f, out) => {
+        if (f === 0) {
+            // A random point on the upper dome, facing the camera.
+            a.randomDirection();
+            a.y = Math.abs(a.y);
+            a.z = Math.abs(a.z);
+            a.normalize().multiplyScalar(1.35).add(dome.position);
+        }
+        const j = f > 0 && f < 1 ? 0.25 : 0;
+        out.lerpVectors(core.position, a, f).addScalar((Math.random() - 0.5) * j);
+    });
+    arcs.visible = false;
+    group.add(base, dome, core, chimney, arcs);
+    return { group, core, arcs, crackle };
 }
 
 /**

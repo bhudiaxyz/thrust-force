@@ -49,6 +49,8 @@ export interface TierSettings {
     shadowMap: number;
     /** Pixel relief on rock tiles (bump map from the albedo atlas). */
     bump: boolean;
+    /** Heat shimmer behind the engine (a full-screen distortion pass while thrusting). */
+    shimmer: boolean;
     /** Floating dust motes inside the planet. */
     dust: number;
     /** Faint coloured dust clumps drifting in the caves (CLUMP_N motes each). */
@@ -66,6 +68,7 @@ export const TIER_SETTINGS: Record<Tier, TierSettings> = {
         bloom: true,
         shadowMap: 4096,
         bump: true,
+        shimmer: true,
         dust: 500,
         clumps: 40,
         particles: 3000,
@@ -78,6 +81,7 @@ export const TIER_SETTINGS: Record<Tier, TierSettings> = {
         bloom: true,
         shadowMap: 1024,
         bump: true,
+        shimmer: false,
         dust: 200,
         clumps: 28,
         particles: 2000,
@@ -90,6 +94,7 @@ export const TIER_SETTINGS: Record<Tier, TierSettings> = {
         bloom: true,
         shadowMap: 0,
         bump: false,
+        shimmer: false,
         dust: 0,
         clumps: 20,
         particles: 2000,
@@ -102,6 +107,7 @@ export const TIER_SETTINGS: Record<Tier, TierSettings> = {
         bloom: false,
         shadowMap: 0,
         bump: false,
+        shimmer: false,
         dust: 0,
         clumps: 12,
         particles: 900,

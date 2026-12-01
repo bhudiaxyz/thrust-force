@@ -285,7 +285,7 @@ const DANGERS: Slide[] = [
         id: "turret",
         name: "Turret",
         meta: "from planet 1",
-        blurb: "Fires whenever it can see you. One shot destroys it for 750. Every hit on the reactor silences them all for 4 seconds. From planet 31 some lead their shots, so keep changing speed.",
+        blurb: "Its eye flares red for a moment before it fires at you, so watch for the glow. One shot destroys it for 750. Every hit on the reactor silences them all for 4 seconds. From planet 31 some lead their shots, so keep changing speed.",
     },
     {
         id: "mine",
@@ -371,9 +371,9 @@ export function howtoBody(page: number, controls: string) {
   <li><b>Fly with momentum.</b> Rotate with ${esc(k.aim)} and thrust with ${esc(k.thrust)}. Gravity never lets go, and your ship keeps every bit of speed.</li>
   <li><b>Land gently.</b> Touch down slowly and upright to land; anything else is a crash.</li>
   <li><b>Tow the pod out.</b> Hold ${esc(k.shield)} near the pod in the deepest chamber to latch on, then fly it out through the sky to clear the planet.</li>
-  <li><b>Mind your fuel.</b> Thrust and shield burn it. Refuel on green pads or by holding ${esc(k.shield)} over fuel cells.</li>
+  <li><b>Mind your fuel.</b> Thrust and shield burn it. Refuel on green pads or by holding ${esc(k.shield)} over fuel cells. Arrows at the screen edge point to the pod, and to fuel when you run low.</li>
   <li><b>Crack the reactor</b> with ${esc(k.fire)} for a big bonus, then escape within 10 seconds.</li>
-  <li><b>Earn three medals:</b> the pod, the reactor and beating par time. Planets 1 to 5 are a warm-up with light gravity and slow turrets.</li>
+  <li><b>Earn three medals:</b> the pod, the reactor and beating par time. Planets 1 to 5 are a warm-up with light gravity and slow turrets. After a crash you're protected from shots, mines and gates for a moment.</li>
 </ol>`,
         `<div class="bindings">${controls}</div>`,
         carousel(
@@ -409,7 +409,8 @@ export function wireCarousels(root: HTMLElement) {
 
 // ---- Planet summary ---------------------------------------------------------------------------
 
-export function summaryBody(r: Result, newBest: boolean) {
+/** times (campaign): the best time before this run, and whether this run beat it. */
+export function summaryBody(r: Result, newBest: boolean, times?: { best?: number; fastest: boolean }) {
     const rows: [string, number, boolean][] = [
         ["Pod recovered", r.podBonus, r.pod],
         ["Planet destroyed", r.reactorBonus, r.reactor],
@@ -422,7 +423,16 @@ export function summaryBody(r: Result, newBest: boolean) {
         <dl>${rows
             .map(([k, v, ok]) => `<dt class="${ok ? "" : "dim"}">${esc(k)}</dt><dd data-to="${v}">+0</dd>`)
             .join("")}<dt class="total">Total</dt><dd class="total" data-to="${r.total}">+0</dd></dl>
-        <p class="deaths">${r.deaths ? `${r.deaths} ship${r.deaths > 1 ? "s" : ""} lost` : "Flawless — no ships lost"}</p>`;
+        <p class="deaths">${r.deaths ? `${r.deaths} ship${r.deaths > 1 ? "s" : ""} lost` : "Flawless — no ships lost"}</p>
+        ${
+            !times
+                ? ""
+                : times.fastest && times.best !== undefined
+                  ? `<p class="best-time record">New record: ${clock(r.time)} (was ${clock(times.best)})</p>`
+                  : times.best !== undefined
+                    ? `<p class="best-time">Best time ${clock(times.best)}</p>`
+                    : ""
+        }`;
     // Count up each value over ~0.8 s.
     const t0 = performance.now();
     const tick = (now: number) => {

@@ -117,6 +117,8 @@ export const COLORS = {
         turretRim: [0.14, 0.01, 0.0] as RGB, // turret / mine body emissive: a faint red heat
         padGuide: [0.5, 3.0, 1.4] as RGB, // landing pad chevrons and corner lights
         gateArc: [3.0, 0.7, 0.9] as RGB, // crackling bolts along a laser gate
+        reactorArc: [3.0, 1.4, 0.5] as RGB, // lightning off a critical reactor
+        criticalEdge: [3.0, 0.25, 0.1] as RGB, // neon edges blend to this as the countdown runs out
         reactorBody: 0x606a78,
         /** Reactor core = base + pulse * swing (pulse 0..1); critical uses the red pair. */
         reactorCoreBase: [0.4, 0, 0.2] as RGB,
@@ -149,6 +151,8 @@ export const COLORS = {
         debrisHull: [0.55, 0.62, 0.72] as RGB,
         star: [1.0, 1.0, 1.1] as RGB, // multiplied by a random 0.4..1.8 brightness
         dust: [0.8, 0.85, 1.0] as RGB, // cave dust motes, times a random 0.25..0.75
+        scorch: [3.0, 1.1, 0.25] as RGB, // glowing scorch where a shot hits rock (cools and fades)
+        beamCone: [0.15, 0.75, 0.3] as RGB, // the tractor beam's soft cone (additive)
         // Dust clumps: each takes one of the planet's neon, its rock, or these two, kept faint.
         clumpOre: [1.6, 0.8, 0.2] as RGB,
         clumpCrystal: [0.4, 1.2, 1.6] as RGB,
@@ -227,6 +231,7 @@ export const COLORS = {
         cyan: "#66e0ff",
         amber: "#ffc85a",
         hot: "#ff5a3c",
+        safe: "#5dff8a", // landing readout "OK", fuel and pad markers
         "panel-base": "#060a18",
         "panel-raised": "#0f1830",
         "panel-hover": "#182648",

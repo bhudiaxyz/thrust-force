@@ -112,6 +112,49 @@ body {
     background: var(--amber);
     box-shadow: 0 0 10px var(--amber);
 }
+/* Landing readout: just under the screen centre (the ship), green when a touchdown would land. */
+#h-land {
+    position: absolute;
+    top: 60%;
+    width: 100%;
+    text-align: center;
+    font-size: 11px;
+    letter-spacing: 0.2em;
+}
+#h-land.ok {
+    color: var(--safe);
+    text-shadow: 0 0 10px color-mix(in srgb, var(--safe) 70%, transparent);
+}
+#h-land.bad {
+    color: var(--hot);
+    text-shadow: 0 0 10px color-mix(in srgb, var(--hot) 70%, transparent);
+}
+/* Edge markers: an arrow at the screen edge toward an off-screen target, with a small tag. */
+.edge-mark {
+    position: absolute;
+    width: 0;
+    height: 0;
+    display: grid;
+    place-items: center;
+    color: var(--amber);
+}
+.edge-mark.fuel,
+.edge-mark.pad {
+    color: var(--safe);
+}
+.edge-mark .arrow {
+    position: absolute;
+    font-size: 18px;
+    text-shadow: 0 0 10px currentColor;
+}
+.edge-mark .tag {
+    position: absolute;
+    top: 12px;
+    font-size: 8px;
+    letter-spacing: 0.15em;
+    opacity: 0.85;
+    white-space: nowrap;
+}
 #h-count {
     position: absolute;
     top: 18%;
@@ -1016,6 +1059,16 @@ body {
     font-size: 11px;
     color: var(--ink-soft);
     text-align: center;
+}
+.summary .best-time {
+    margin-top: 4px;
+    font-size: 11px;
+    color: var(--ink-soft);
+    text-align: center;
+}
+.summary .best-time.record {
+    font: 700 12px var(--display);
+    color: var(--amber);
 }
 #pause:not([data-kind="over"]) .p-stats,
 #pause:not([data-kind="over"]) #pause-share {

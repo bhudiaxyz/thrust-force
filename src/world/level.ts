@@ -52,6 +52,7 @@ export interface Turret extends Pt {
     alive: boolean;
     cooldown: number;
     lead: boolean; // aims where the ship will be, not where it is
+    armed: boolean; // spotted the ship and winding up to fire (game.ts; the eye glows)
 }
 export interface FuelCell extends Pt {
     amount: number;
@@ -393,7 +394,7 @@ export function generateLevel(n: number, opts: { seed?: number } = {}): Level {
     const turrets: Turret[] = [
         ...pick(floors, nf, 10, base + 6).map((p) => ({ ...p, y: p.y + 0.45, up: true })),
         ...pick(ceilings, turretCount - nf, 10, base - 2).map((p) => ({ ...p, y: p.y - 0.45, up: false })),
-    ].map((t) => ({ ...t, alive: true, cooldown: 1 + r() * 3, lead: r() < diff.leadAim }));
+    ].map((t) => ({ ...t, alive: true, cooldown: 1 + r() * 3, lead: r() < diff.leadAim, armed: false }));
     const fuel = pick(floors, diff.fuelCells, 9, base - 4).map((p) => ({ x: p.x, y: p.y + 0.5, amount: 35 }));
 
     // Mines: on shaft legs (midpoint of a random leg, nudged), in open air, away from fixtures.
