@@ -12,7 +12,8 @@
  *   3. A tilted idle ship falls, crashes once, loses a life and respawns.
  *   4. Grabbing the pod from closer than the rod length doesn't crash and lifts it; carrying it
  *      above exitY completes the planet with a result, waits, and next() loads planet 2.
- *   5. GPU renderer strings (current and ~7-year-old devices) classify into the expected tiers.
+ *   5. GPU renderer strings (current and ~7-year-old devices) classify into the expected tiers;
+ *      mobile tiers cap rendering at 60 fps and every tier idles below its cap.
  *   6. Block types: all eleven appear across planets 1..24, each planet shows at least three
  *      region types; topsoil only on the surface; ore / crystal only exposed; a colour shift
  *      per type.
@@ -46,7 +47,7 @@ import { difficulty, generateLevel, MAX_DIFFICULTY_AT, solidAt, type Difficulty 
 import { COLORS, evenGlow, NEON_LUMA, PLANET_THEMES, themeFor } from "../src/core/palette";
 import { dailyName, PLANET_NAMES, planetName, tooSimilar } from "../src/world/names";
 import { CFG, Game, rod, type Input, type Result } from "../src/core/game";
-import { classifyGpu } from "../src/render/tier";
+import { classifyGpu, TIER_SETTINGS } from "../src/render/tier";
 import { ghostPose, GHOST_DT, recordResult, save, type Ghost } from "../src/core/save";
 import { BLOCK, blockAt } from "../src/render/rock";
 
@@ -148,6 +149,11 @@ for (let n = 1; n <= 100; n++) {
 {
     const t = (renderer: string, mobile = false, cores = 8, memGB?: number) =>
         classifyGpu({ renderer, mobile, cores, memGB });
+    // Battery: tiers phones and tablets land on cap rendering at 60 fps; every tier idles lower.
+    for (const k of ["mobile-high", "mid", "low"] as const)
+        assert.equal(TIER_SETTINGS[k].maxFps, 60, `${k} caps at 60`);
+    for (const [k, s] of Object.entries(TIER_SETTINGS))
+        assert.ok(s.idleFps > 0 && (s.maxFps === 0 || s.idleFps < s.maxFps), `${k}: idleFps below the cap`);
     // Desktop / laptop.
     assert.equal(t("ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Direct3D11)"), "high");
     assert.equal(t("ANGLE (NVIDIA, NVIDIA GeForce GTX 1650 Direct3D11)"), "high");

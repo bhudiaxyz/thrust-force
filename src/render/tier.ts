@@ -14,7 +14,8 @@
  *                  bloom, DPR 1, fewer particles
  *
  * Operations
- *   - TIER_SETTINGS: one row per tier (fields documented on TierSettings).
+ *   - TIER_SETTINGS: one row per tier (fields documented on TierSettings), including the render
+ *     cap and idle rate main.ts uses for battery (maxFps: 60 on phones and tablets; idleFps).
  *   - classifyGpu(probe): pure mapping from {renderer string, mobile, cores, memGB} to a tier.
  *     Software renderers and low memory always go low. Mobile is judged by GPU family; desktop
  *     by discrete-GPU name patterns, then modern iGPU names; unknown renderers fall back on
@@ -59,6 +60,14 @@ export interface TierSettings {
     stars: number;
     /** Main-thread ms per frame for streaming rock chunks after a planet loads. */
     buildMs: number;
+    /**
+     * Render-rate cap in fps (0 = the display's own rate). Phones and tablets hold 60 even on
+     * 90 / 120 Hz screens: the game steps at a fixed 120 Hz, so extra frames only cost heat and
+     * battery.
+     */
+    maxFps: number;
+    /** Render rate once nobody has touched anything for a few seconds outside play (menus, pause). */
+    idleFps: number;
 }
 
 export const TIER_SETTINGS: Record<Tier, TierSettings> = {
@@ -74,6 +83,8 @@ export const TIER_SETTINGS: Record<Tier, TierSettings> = {
         particles: 3000,
         stars: 1800,
         buildMs: 8,
+        maxFps: 0,
+        idleFps: 30,
     },
     "mobile-high": {
         dprCap: 1.5,
@@ -87,6 +98,8 @@ export const TIER_SETTINGS: Record<Tier, TierSettings> = {
         particles: 2000,
         stars: 1200,
         buildMs: 5,
+        maxFps: 60,
+        idleFps: 20,
     },
     mid: {
         dprCap: 1.5,
@@ -100,6 +113,8 @@ export const TIER_SETTINGS: Record<Tier, TierSettings> = {
         particles: 2000,
         stars: 1200,
         buildMs: 5,
+        maxFps: 60,
+        idleFps: 20,
     },
     low: {
         dprCap: 1,
@@ -113,6 +128,8 @@ export const TIER_SETTINGS: Record<Tier, TierSettings> = {
         particles: 900,
         stars: 600,
         buildMs: 3,
+        maxFps: 60,
+        idleFps: 15,
     },
 };
 

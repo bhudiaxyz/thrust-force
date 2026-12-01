@@ -31,8 +31,12 @@
  *     smooth spline down the shaft into the pod chamber (TOUR_SPEED, TOUR_SECONDS), leaning and
  *     firing its engine, then the next planet, through every theme. A CSS tint dims it.
  *   - Idle: when nothing simulates (no run, or the menu tour is off: a sheet is open, or
- *     prefers-reduced-motion), the loop runs SETTLE seconds more, then stops and suspends audio;
- *     wake() restarts it. A slow interval polls gamepads so they can wake menus.
+ *     prefers-reduced-motion, or TOUR_IDLE_STOP s without input), the loop runs SETTLE seconds
+ *     more, then stops and suspends audio; wake() restarts it. A slow interval polls gamepads so
+ *     they can wake menus.
+ *   - Battery: frames are capped at the tier's maxFps (60 on phones and tablets), and outside
+ *     play drop to its idleFps after IDLE_AFTER s without input. A hidden tab suspends audio at
+ *     once (it gets no frames, so the idle countdown can't); returning resumes it.
  *   - govern(): average frame > SLOW_MS for SLOW_FOR s → view.degrade(); GRACE s between steps.
  *   - watchContext(): lost WebGL context → reload once; a second loss within a minute → message.
  *   - Phones: startRun keeps the screen awake and enters full screen (player/device.ts); showMenu
@@ -137,6 +141,13 @@ const hintsShown = new Set<string>();
 const KEY_NAME = isTouch ? { shield: "◎", fire: "●" } : { shield: "↓ / S / Shift", fire: "Space" };
 
 const SETTLE = 1.5; // seconds the loop keeps drawing after play stops, before idling
+/**
+ * Idle (battery): outside play (menus, pause, game over), after IDLE_AFTER s with no input the
+ * loop drops to the tier's idleFps; the menu backdrop tour stops altogether after TOUR_IDLE_STOP s,
+ * so the loop then idles to zero. Any key, touch, pointer, wheel, gamepad press or resize wakes it.
+ */
+const IDLE_AFTER = 4,
+    TOUR_IDLE_STOP = 120;
 /** Menu backdrop: seconds per planet in the attract tour, and how many planets it cycles. */
 const TOUR_SECONDS = 8,
     TOUR_SPEED = 10, // average glide speed (u/s), about a pilot's
@@ -155,6 +166,7 @@ const bar = document.querySelector<HTMLElement>(".ls-bar span")!,
 // ---- State ------------------------------------------------------------------------------------
 
 let view: View;
+let settings = TIER_SETTINGS.high; // replaced by the detected tier's at boot
 let attract: Game;
 // Attract tour: time on the current planet, and its flight path (start → switchbacks → pod).
 let tourT = 0;
@@ -172,6 +184,11 @@ let recNext = 0;
 let last = performance.now();
 let idleFor = 0;
 let running = false;
+// Frame-rate cap: time since the last drawn frame, carried over so a 90 Hz screen still averages
+// the cap; and when anything last woke the loop (input), for the idle throttle.
+let owed = 0;
+let lastFrame = 0;
+let lastInput = performance.now();
 let lastMap = 0;
 // Governor.
 let avgMs = 16,
@@ -489,8 +506,16 @@ function wireEvents() {
         if (game && game.phase === "play" && !sheetOpen()) setPause(true);
     });
     document.addEventListener("visibilitychange", () => {
-        if (document.hidden && game && game.phase === "play" && !paused && !sheetOpen()) setPause(true);
-        if (!document.hidden && game) void keepAwake(true); // browsers drop the lock when hidden
+        if (document.hidden) {
+            if (game && game.phase === "play" && !paused && !sheetOpen()) setPause(true);
+            // Hidden tabs get no animation frames, so the idle countdown never runs: silence the
+            // audio (and its scheduler) now rather than playing on in the background.
+            suspendAudio();
+            return;
+        }
+        if (game) void keepAwake(true); // browsers drop the lock when hidden
+        if (!game || !paused) unlock(); // back to the menu tour or a run: sound resumes
+        wake();
     });
     // Menu sounds: a tick when the highlight moves (keyboard, gamepad or mouse), a chirp on select.
     let lastHover: Element | null = null;
@@ -560,17 +585,35 @@ function recordGhost(g: Game) {
 
 function wake() {
     idleFor = 0;
+    lastInput = performance.now();
     if (running || !view) return;
     running = true;
-    last = performance.now();
+    last = lastFrame = lastInput;
+    owed = 1000; // draw the first frame at once
     requestAnimationFrame(frame);
 }
 
 function frame(now: number) {
+    // Cap the render rate: the tier's maxFps in play, idleFps once nobody has touched anything for
+    // IDLE_AFTER s outside play. Skipped frames re-arm and return before any work.
+    const playing = !!game && !paused && game.phase === "play";
+    const quiet = !playing && (now - lastInput) / 1000 > IDLE_AFTER;
+    const fps = quiet ? settings.idleFps : settings.maxFps;
+    if (fps) {
+        owed += now - lastFrame;
+        lastFrame = now;
+        const min = 1000 / fps;
+        if (owed < min - 1) {
+            requestAnimationFrame(frame);
+            return;
+        }
+        owed = Math.min(owed - min, min);
+    }
     let dt = Math.min((now - last) / 1000, 1 / 20);
     last = now;
-    // Behind the main menu (no run, no sheet open) the attract planet tours, so the loop stays on.
-    const touring = !game && !STILL && !sheetOpen();
+    // Behind the main menu (no run, no sheet open) the attract planet tours, so the loop stays on,
+    // until TOUR_IDLE_STOP s without input.
+    const touring = !game && !STILL && !sheetOpen() && (now - lastInput) / 1000 < TOUR_IDLE_STOP;
     const active = (!!game && !paused) || touring;
     idleFor = active ? 0 : idleFor + dt;
     if (idleFor > SETTLE) {
@@ -745,7 +788,8 @@ async function startup() {
                 "This browser or device has no WebGL2, which Thrust Force needs. Try a current Chrome, Edge, Firefox or Safari."
             );
         document.documentElement.dataset.tier = tier;
-        view = new View($("app"), TIER_SETTINGS[tier]);
+        settings = TIER_SETTINGS[tier];
+        view = new View($("app"), settings);
         watchContext(view.renderer.domElement);
         await step(1);
         attract = new Game(1);

@@ -358,6 +358,8 @@ All colours live here. No other module hard-codes one; the only exceptions are t
 
 A reduced version of the sibling voxel-planet project's scheme, with four tiers:
 
+Each tier also sets a render cap and an idle rate (`maxFps` / `idleFps`): high uncapped / 30, mobile-high 60 / 20, mid 60 / 20, low 60 / 15 (§14.2).
+
 | Tier          | Typical hardware                                                                                 | DPR | MSAA | Bloom | Shadows | Bump | Dust | Particles | Build ms |
 | ------------- | ------------------------------------------------------------------------------------------------ | --- | ---- | ----- | ------- | ---- | ---- | --------- | -------- |
 | `high`        | desktop discrete GPU (GTX 1650+, RTX, RX), Apple Silicon Mac                                     | 2   | 4×   | ✓     | 4096    | ✓    | 500  | 3000      | 8        |
@@ -443,7 +445,17 @@ Plain DOM over the canvas, styled by `styles.css` from palette-driven CSS variab
 
 ### 14.2 Idle
 
-When nothing is simulating (splash, paused, game over, a sheet open over the menu; the menu itself counts as active while its backdrop tours, unless `prefers-reduced-motion`), the loop keeps drawing for `SETTLE` = 1.5 s so the camera, particles and debris come to rest, then **stops requesting frames** and suspends audio: no GPU or CPU work while idle. `wake()` restarts it on any key, pointer, wheel or resize, a pause toggle or launch. A hidden tab or minimised window pauses a running game.
+When nothing is simulating (splash, paused, game over, a sheet open over the menu; the menu itself counts as active while its backdrop tours, unless `prefers-reduced-motion`), the loop keeps drawing for `SETTLE` = 1.5 s so the camera, particles and debris come to rest, then **stops requesting frames** and suspends audio: no GPU or CPU work while idle. `wake()` restarts it on any key, pointer, wheel or resize, a gamepad press, a pause toggle or launch.
+
+Battery on phones and tablets, the same scheme as the sibling projects:
+
+- **Frame-rate cap** (`maxFps` per tier): mobile-high, mid and low render at most 60 fps, even on 90 / 120 Hz screens (the game steps at a fixed 120 Hz, so extra frames only cost heat). Skipped frames re-arm and return before any work; the time owed carries over, so a 90 Hz screen still averages 60. High (desktop) runs at the display's rate.
+- **Idle throttle** (`idleFps`): outside play (menu, pause, game over), after `IDLE_AFTER` (4 s) without input the loop drops to 30 / 20 / 20 / 15 fps by tier; any input restores the cap at once.
+- **Tour stop**: the menu backdrop tour stops after `TOUR_IDLE_STOP` (2 min) without input, so a menu left open idles to zero like any other screen.
+- **Hidden tab**: hidden tabs get no animation frames, so the idle countdown would never run; `visibilitychange` suspends audio at once (a running game also pauses) and resumes it on return.
+- **How to play previews** draw at 30 fps (`PREVIEW_FPS`).
+
+A check asserts the mobile caps and that every tier idles below its cap.
 
 ### 14.3 Boot
 
@@ -488,37 +500,38 @@ Then options are applied and the main menu shows. Any error lands in the splash 
 
 Feel constants are in `CFG` (`core/game.ts`); per-planet scaling is in `difficulty()` (§5.1); visual budgets are in `TIER_SETTINGS` (§10.1); colours are in `palette.ts` (§9).
 
-| Constant                      | Value             | Effect                                        |
-| ----------------------------- | ----------------- | --------------------------------------------- |
-| `thrust`                      | 15 u/s²           | engine power (vs gravity 2.4 → 7.2)           |
-| `turn`                        | 4.3 rad/s         | rotation speed                                |
-| `drag`                        | 0.04 /s           | how long momentum lasts                       |
-| `fuelMax`                     | 100               | tank size                                     |
-| `thrustBurn` / `shieldBurn`   | 4.5 / 8 per s     | fuel economy                                  |
-| `rodLen`                      | 4.5               | default rod length (actual = grab distance)   |
-| `podMass`                     | 1.6               | pod weight relative to the ship               |
-| `grab`                        | 5.5               | tractor reach for the pod                     |
-| `bulletSpeed` / `reload`      | 24 / 0.17 s       | player gun                                    |
-| `reactorTime`                 | 10 s              | escape window                                 |
-| `stun`                        | 4 s               | turret silence per reactor hit                |
-| `MAX_DIFFICULTY_AT`           | 100               | planet where the curve reaches full           |
-| `BAND`                        | 10                | planets per difficulty band                   |
-| `TRAINING_PLANETS`            | 5                 | warm-up planets easing toward the curve       |
-| `TRAIL_LIFE`                  | 0.45 s            | how far behind the engine the trail fades     |
-| `TOUR_SECONDS` / `TOUR_SPEED` | 8 s / 10 u/s      | menu backdrop: time per planet / glide speed  |
-| rock `VARIANTS`               | 4                 | painted variants per block type               |
-| `skipDeathAfter`              | 0.7 s             | death pause before thrust / fire skips it     |
-| `NEON_LUMA`                   | 1.4               | perceived brightness of every theme's neon    |
-| `CHUNK` / `MARGIN`            | 24 / 12 rows      | rock streaming slice size / extra rock        |
-| governor                      | 26 ms · 2 s · 3 s | slow threshold · sustain · grace              |
-| `padRefuel`                   | 15 /s             | landing-pad refuel rate                       |
-| `checkpointReach`             | 5                 | how close a switchback counts as passed       |
-| `mineSight` / `mineSpeed`     | 12 / 2.4 u/s      | mine detection range / base homing speed      |
-| `GATE_ON` / `GATE_WARN`       | 55% / 0.4 s       | gate duty cycle / flicker before switching on |
-| `GHOST_DT`                    | 0.1 s             | ghost sample interval                         |
-| `spawnGuard`                  | 1.5 s             | respawn protection                            |
-| `windup`                      | 0.6 s             | turret warning glow before it fires           |
-| `POD_NEAR` / `POD_ZOOM`       | 14 / 1.25×        | camera pull-back near an unlatched pod        |
+| Constant                        | Value             | Effect                                        |
+| ------------------------------- | ----------------- | --------------------------------------------- |
+| `thrust`                        | 15 u/s²           | engine power (vs gravity 2.4 → 7.2)           |
+| `turn`                          | 4.3 rad/s         | rotation speed                                |
+| `drag`                          | 0.04 /s           | how long momentum lasts                       |
+| `fuelMax`                       | 100               | tank size                                     |
+| `thrustBurn` / `shieldBurn`     | 4.5 / 8 per s     | fuel economy                                  |
+| `rodLen`                        | 4.5               | default rod length (actual = grab distance)   |
+| `podMass`                       | 1.6               | pod weight relative to the ship               |
+| `grab`                          | 5.5               | tractor reach for the pod                     |
+| `bulletSpeed` / `reload`        | 24 / 0.17 s       | player gun                                    |
+| `reactorTime`                   | 10 s              | escape window                                 |
+| `stun`                          | 4 s               | turret silence per reactor hit                |
+| `MAX_DIFFICULTY_AT`             | 100               | planet where the curve reaches full           |
+| `BAND`                          | 10                | planets per difficulty band                   |
+| `TRAINING_PLANETS`              | 5                 | warm-up planets easing toward the curve       |
+| `TRAIL_LIFE`                    | 0.45 s            | how far behind the engine the trail fades     |
+| `TOUR_SECONDS` / `TOUR_SPEED`   | 8 s / 10 u/s      | menu backdrop: time per planet / glide speed  |
+| rock `VARIANTS`                 | 4                 | painted variants per block type               |
+| `skipDeathAfter`                | 0.7 s             | death pause before thrust / fire skips it     |
+| `NEON_LUMA`                     | 1.4               | perceived brightness of every theme's neon    |
+| `CHUNK` / `MARGIN`              | 24 / 12 rows      | rock streaming slice size / extra rock        |
+| governor                        | 26 ms · 2 s · 3 s | slow threshold · sustain · grace              |
+| `padRefuel`                     | 15 /s             | landing-pad refuel rate                       |
+| `checkpointReach`               | 5                 | how close a switchback counts as passed       |
+| `mineSight` / `mineSpeed`       | 12 / 2.4 u/s      | mine detection range / base homing speed      |
+| `GATE_ON` / `GATE_WARN`         | 55% / 0.4 s       | gate duty cycle / flicker before switching on |
+| `GHOST_DT`                      | 0.1 s             | ghost sample interval                         |
+| `IDLE_AFTER` / `TOUR_IDLE_STOP` | 4 s / 2 min       | idle throttle / menu tour stop (no input)     |
+| `spawnGuard`                    | 1.5 s             | respawn protection                            |
+| `windup`                        | 0.6 s             | turret warning glow before it fires           |
+| `POD_NEAR` / `POD_ZOOM`         | 14 / 1.25×        | camera pull-back near an unlatched pod        |
 
 ## 18. Known limits and extension points
 

@@ -23,6 +23,7 @@
  *   - No spare WebGL context (or none at all): the canvas stays blank and the text still
  *     describes the object.
  *   - prefers-reduced-motion: renders a still pose and doesn't turn.
+ *   - Draws at PREVIEW_FPS (30), not the display rate.
  *
  * See also: render/models.ts, ui/menu.ts (howtoPage, wireCarousels), main.ts (howto).
  */
@@ -41,6 +42,8 @@ import {
 } from "./models";
 
 const SIZE = 192;
+/** Turntable frame rate: the models turn slowly, so 30 fps looks the same and costs half. */
+const PREVIEW_FPS = 30;
 /** Every model is scaled so its largest dimension is this many units (the view is ~2.8 tall). */
 const FIT = 2;
 
@@ -203,7 +206,10 @@ export function animatePreviews(root: HTMLElement): () => void {
         last = performance.now(),
         t = 0.8;
     const frame = (now: number) => {
-        const dt = still ? 0 : Math.max(0, Math.min(0.05, (now - last) / 1000));
+        raf = requestAnimationFrame(frame);
+        // A slow turntable needs no more than PREVIEW_FPS (battery on phones and tablets).
+        if (now - last < 1000 / PREVIEW_FPS - 1) return;
+        const dt = still ? 0 : Math.max(0, Math.min(0.1, (now - last) / 1000));
         last = now;
         t += dt;
         for (const cv of canvases) {
@@ -218,7 +224,6 @@ export function animatePreviews(root: HTMLElement): () => void {
             ctx.drawImage(renderer.domElement, 0, 0, cv.width, cv.height);
             m.holder.visible = false;
         }
-        raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);
 
