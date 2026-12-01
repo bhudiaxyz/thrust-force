@@ -22,9 +22,11 @@
  *     (recoloured by setNeon / setRockColour). Depth-tested, so rock hides them: caves only.
  *   - setNeon(rgb) per planet; reset() on a new planet; hiddenObjects() for shader warm-up.
  *   - shake: camera-shake amount raised by big effects; View reads and decays it.
- *   - trail(i, x, y, on, hot, dt): two glowing ribbon trails (0 = ship tail, 1 = towed pod),
- *     triangle strips in the planet's neon that taper and fade to the tail, brighter while
- *     thrusting; a jump of over 4 units (respawn) restarts them.
+ *   - trail(i, x, y, on, hot, dt): two glowing engine trails (0 = ship tail, 1 = towed pod),
+ *     triangle strips in the planet's neon, brighter while thrusting. Points live TRAIL_LIFE
+ *     (0.45 s), so the tail tapers and fades a short way behind at any speed; dying points shed
+ *     drifting sparks, so it breaks up rather than ending like a ribbon. A jump of over 4 units
+ *     (respawn) restarts them.
  *   - explode(..., nearRock): blasts against a wall throw ~30% of their cubes in the planet's rock
  *     colour (setRockColour).
  *
@@ -37,7 +39,7 @@
  *   - All effect colours are HDR and toneMapped:false, so they bloom; they come from palette.ts.
  *
  * See also: render/view.ts, core/palette.ts (COLORS.fx, COLORS.ember), render/tier.ts (particles, dust);
- * DESIGN.md "7.3 Per-frame posing".
+ * CONTRIBUTING.md "7.3 Per-frame posing".
  */
 import * as THREE from "three";
 import { solidAt, type Level } from "../world/level";
@@ -48,7 +50,8 @@ const C = COLORS;
 const MAX_DEBRIS = 400;
 /** Engine trail: points kept per ribbon, and the ribbon's half-width at its head. */
 const TRAIL_N = 36,
-    TRAIL_W = 0.16;
+    TRAIL_W = 0.16,
+    TRAIL_LIFE = 0.45; // seconds a trail point lives: the tail fades and breaks up behind the engine
 /** Cave dust volume (world units) wrapped around the camera. */
 const DUST_BOX: [number, number] = [60, 44];
 /** Motes per dust clump, the clump radius, and how faint clumps are (colour scale). */
@@ -269,42 +272,57 @@ export class Effects {
 
     /**
      * Feed trail i a new head position. on = the body exists (else the trail drains away); hot =
-     * thrusting, which brightens it. A jump of more than 4 units (respawn) restarts the trail.
+     * thrusting, which brightens it. Each point lives TRAIL_LIFE seconds, so the tail fades out a
+     * short way behind the engine at any speed or frame rate; as the oldest points die they shed
+     * drifting neon sparks, so the tail breaks up instead of ending in a clean ribbon edge. A jump
+     * of more than 4 units (respawn) restarts the trail.
      */
     trail(i: number, x: number, y: number, on: boolean, hot: boolean, dt: number) {
         const t = this.trails[i];
         t.heat += ((hot ? 1 : on ? 0.3 : 0) - t.heat) * Math.min(1, dt * 6);
-        const p = t.pts;
-        if (!on) {
-            if (p.length) p.splice(-4, 4); // shrink from the tail
-        } else if (!p.length || Math.hypot(p[0] - x, p[1] - y) > 4) {
-            p.length = 0;
-            p.push(x, y);
-        } else if (Math.hypot(p[0] - x, p[1] - y) > 0.12) {
-            p.unshift(x, y);
-            if (p.length > TRAIL_N * 2) p.length = TRAIL_N * 2;
+        const p = t.pts; // x, y, age triples, newest first
+        for (let k = 2; k < p.length; k += 3) p[k] += dt;
+        const [r, g, b] = this.neon;
+        // Expire the oldest points; each may break off as a spark.
+        while (p.length && p[p.length - 1] > TRAIL_LIFE) {
+            if (t.heat > 0.2 && Math.random() < 0.6) {
+                const v = 0.35 * t.heat;
+                this.rgb[0] = r * v;
+                this.rgb[1] = g * v;
+                this.rgb[2] = b * v;
+                this.burst(p[p.length - 3], p[p.length - 2], 1, 0.7, this.rgb, 0.7);
+            }
+            p.length -= 3;
         }
-        const n = p.length / 2;
+        if (on) {
+            if (!p.length || Math.hypot(p[0] - x, p[1] - y) > 4) {
+                p.length = 0;
+                p.push(x, y, 0);
+            } else if (Math.hypot(p[0] - x, p[1] - y) > 0.12) {
+                p.unshift(x, y, 0);
+                if (p.length > TRAIL_N * 3) p.length = TRAIL_N * 3;
+            }
+        }
+        const n = p.length / 3;
         const pos = t.mesh.geometry.attributes.position.array as Float32Array;
         const col = t.mesh.geometry.attributes.color.array as Float32Array;
-        const [r, g, b] = this.neon;
         for (let k = 0; k < n; k++) {
             const a = Math.max(0, k - 1),
                 c = Math.min(n - 1, k + 1);
-            let dx = p[a * 2] - p[c * 2],
-                dy = p[a * 2 + 1] - p[c * 2 + 1];
+            let dx = p[a * 3] - p[c * 3],
+                dy = p[a * 3 + 1] - p[c * 3 + 1];
             const len = Math.hypot(dx, dy) || 1;
             dx /= len;
             dy /= len;
-            const f = 1 - k / TRAIL_N;
-            const w = TRAIL_W * f;
-            pos[k * 6] = p[k * 2] - dy * w;
-            pos[k * 6 + 1] = p[k * 2 + 1] + dx * w;
+            const f = Math.max(0, 1 - p[k * 3 + 2] / TRAIL_LIFE); // 1 at the engine → 0 at the tail
+            const w = TRAIL_W * (0.25 + 0.75 * f);
+            pos[k * 6] = p[k * 3] - dy * w;
+            pos[k * 6 + 1] = p[k * 3 + 1] + dx * w;
             pos[k * 6 + 2] = -0.1;
-            pos[k * 6 + 3] = p[k * 2] + dy * w;
-            pos[k * 6 + 4] = p[k * 2 + 1] - dx * w;
+            pos[k * 6 + 3] = p[k * 3] + dy * w;
+            pos[k * 6 + 4] = p[k * 3 + 1] - dx * w;
             pos[k * 6 + 5] = -0.1;
-            const v = f * f * t.heat * 0.9;
+            const v = f * f * f * t.heat * 0.9;
             col[k * 6] = col[k * 6 + 3] = r * v;
             col[k * 6 + 1] = col[k * 6 + 4] = g * v;
             col[k * 6 + 2] = col[k * 6 + 5] = b * v;

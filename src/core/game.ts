@@ -41,7 +41,7 @@
  *   - The rod length is the grab distance (min 2), so latching never yanks a resting pod into
  *     the floor. All feel constants are in CFG; per-planet behaviour comes from level.diff.
  *
- * See also: world/level.ts, main.ts, render/view.ts, scripts/check.ts; DESIGN.md "6. Game rules
+ * See also: world/level.ts, main.ts, render/view.ts, scripts/check.ts; CONTRIBUTING.md "6. Game rules
  * and physics", "17. Tuning reference".
  */
 import { gateOn, generateLevel, lineOfSight, solidAt, type Level, type Pt } from "../world/level";

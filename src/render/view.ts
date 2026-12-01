@@ -24,8 +24,11 @@
  *   - warmup(): compiles every shader, including objects that start hidden (flame, shield,
  *     rings, rod, beam, debris), so the first thrust or explosion doesn't hitch.
  *   - Per planet it also builds landing pads (glow while refuelling), checkpoint beacons (light
- *     up once passed), mines (spiked, eye pulses faster when hunting) and laser gates (emitters +
- *     beam, flickering just before switching on); setGhost(pose) shows the best-run ghost.
+ *     up once passed), mines (spiked, eye and red halo pulse faster when hunting) and laser gates
+ *     (emitters + beam, flickering just before switching on); setGhost(pose) shows the best-run
+ *     ghost. Every model comes from render/models.ts (shared with How to play's previews); the
+ *     pod's lightning is advanced each frame (podCrackle), the gate bolts and pad guides animate
+ *     themselves.
  *   - sync(game, dt): pumps chunks, poses everything from game state, moves the chase camera
  *     and the shadow-casting sun, updates the effects (fx.ts), then renders.
  *   - burst() / explode(): delegate to Effects (sparks; layered voxel explosions).
@@ -57,7 +60,7 @@
  *     sides and bottom) for the current aspect, so full screen vs browser bars and portrait vs
  *     landscape never show the void past the planet.
  *
- * See also: core/game.ts (state it draws), fx/effects.ts, render/rock.ts, core/palette.ts, render/tier.ts, main.ts; DESIGN.md
+ * See also: core/game.ts (state it draws), fx/effects.ts, render/rock.ts, core/palette.ts, render/tier.ts, main.ts; CONTRIBUTING.md
  * "7. Rendering".
  */
 import * as THREE from "three";
@@ -70,6 +73,17 @@ import { gateIn, gateOn, GATE_WARN, isAir, isRock, solidAt, type Level } from ".
 import { dotTexture, Effects, pointsLayer } from "../fx/effects";
 import type { TierSettings } from "./tier";
 import { BLOCK, blockAt, rockMaterial, setRockTime, TINTLESS, wallMaterial } from "./rock";
+import {
+    beaconModel,
+    fuelModel,
+    gateModel,
+    mineModel,
+    padModel,
+    podModel,
+    reactorModel,
+    shipModel,
+    turretModel,
+} from "./models";
 import { COLORS, evenGlow, themeFor, type RGB } from "../core/palette";
 
 const C = COLORS;
@@ -86,8 +100,6 @@ const STAR_LAYERS = [
     { near: 40, far: 80, share: 0.3, size: 0.55, bright: 1.0 }, // ~35%
     { near: 160, far: 320, share: 0.55, size: 2.2, bright: 0.8 }, // ~12%
 ];
-
-const neonMat = ([r, g, b]: RGB) => new THREE.MeshBasicMaterial({ color: new THREE.Color(r, g, b), toneMapped: false });
 
 /** Brightness factor by depth: 1 near the surface, about 0.55 at the planet's floor. */
 function depthFade(y: number, h: number) {
@@ -126,13 +138,14 @@ export class View {
     private shield: THREE.Mesh;
     private shipLight = new THREE.PointLight(C.light.ship, 14, 18, 1.4);
     private pod = new THREE.Group();
+    private podCrackle: (dt: number) => void;
     private rodLine: THREE.Line;
     private beamLine: THREE.Line;
     private turrets: { grp: THREE.Group; barrel: THREE.Object3D }[] = [];
     private fuel: THREE.Group[] = [];
     private reactor = new THREE.Group();
     private pads: THREE.Mesh[] = [];
-    private beacons: THREE.Mesh[] = [];
+    private beacons: ReturnType<typeof beaconModel>[] = [];
     private mines: THREE.Group[] = [];
     private gates: { beam: THREE.Mesh; mat: THREE.MeshBasicMaterial }[] = [];
     private ghost = new THREE.Group();
@@ -189,55 +202,11 @@ export class View {
         }
         this.scene.add(this.sun, this.sun.target, this.levelGroup, this.ship, this.pod, this.reactor);
 
-        // Ship: extruded arrowhead, neon outline, flame cone, shield ring, riding light.
-        const shape = new THREE.Shape();
-        shape.moveTo(0, 0.95);
-        shape.lineTo(0.72, -0.62);
-        shape.lineTo(0, -0.32);
-        shape.lineTo(-0.72, -0.62);
-        shape.closePath();
-        const hullGeo = new THREE.ExtrudeGeometry(shape, {
-            depth: 0.5,
-            bevelEnabled: true,
-            bevelSize: 0.05,
-            bevelThickness: 0.08,
-            bevelSegments: 1,
-        });
-        hullGeo.translate(0, 0, -0.25);
-        const hullMesh = new THREE.Mesh(
-            hullGeo,
-            new THREE.MeshStandardMaterial({ color: C.ship.hull, metalness: 0.7, roughness: 0.35 })
-        );
-        const edges = new THREE.LineSegments(
-            new THREE.EdgesGeometry(hullGeo, 30),
-            new THREE.LineBasicMaterial({ color: new THREE.Color(...C.ship.outline), toneMapped: false })
-        );
-        const canopy = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 8), neonMat(C.ship.canopy));
-        canopy.position.set(0, 0.2, 0.32);
-        this.flame = new THREE.Mesh(
-            new THREE.ConeGeometry(0.28, 1, 10),
-            new THREE.MeshBasicMaterial({
-                color: new THREE.Color(...C.ship.flame),
-                toneMapped: false,
-                transparent: true,
-                opacity: 0.9,
-                blending: THREE.AdditiveBlending,
-            })
-        );
-        this.flame.rotation.z = Math.PI;
-        this.shield = new THREE.Mesh(
-            new THREE.RingGeometry(1.2, 1.32, 48),
-            new THREE.MeshBasicMaterial({
-                color: new THREE.Color(...C.ship.shield),
-                toneMapped: false,
-                transparent: true,
-                opacity: 0.8,
-                blending: THREE.AdditiveBlending,
-                side: THREE.DoubleSide,
-            })
-        );
-        hullMesh.castShadow = true;
-        this.ship.add(hullMesh, edges, canopy, this.flame, this.shield);
+        // Ship: extruded arrowhead, neon outline, flame cone, shield ring (render/models.ts), riding light.
+        const ship = shipModel();
+        this.flame = ship.flame;
+        this.shield = ship.shield;
+        this.ship.add(ship.group);
         this.scene.add(this.shipLight);
 
         // Ghost of the best run: the same hull, translucent, no light or shadow.
@@ -249,9 +218,9 @@ export class View {
             depthWrite: false,
         });
         this.ghost.add(
-            new THREE.Mesh(hullGeo, ghostMat),
+            new THREE.Mesh(ship.hullGeo, ghostMat),
             new THREE.LineSegments(
-                edges.geometry,
+                ship.edges.geometry,
                 new THREE.LineBasicMaterial({
                     color: new THREE.Color(...C.fixture.ghost),
                     transparent: true,
@@ -264,13 +233,9 @@ export class View {
         this.scene.add(this.ghost);
 
         // Pod: glossy orb in a neon ring.
-        const orb = new THREE.Mesh(
-            new THREE.SphereGeometry(0.6, 24, 16),
-            new THREE.MeshStandardMaterial({ color: C.pod.body, metalness: 0.8, roughness: 0.25 })
-        );
-        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.66, 0.06, 8, 32), neonMat(C.pod.ring));
-        orb.castShadow = true;
-        this.pod.add(orb, ring);
+        const pod = podModel();
+        this.podCrackle = pod.crackle;
+        this.pod.add(pod.group);
 
         const lineMat = ([r, g, b]: RGB) =>
             new THREE.LineBasicMaterial({ color: new THREE.Color(r, g, b), toneMapped: false });
@@ -426,21 +391,8 @@ export class View {
         this.levelGroup.add(ped);
 
         // Turrets: dome + barrel, flipped for ceiling mounts.
-        const domeGeo = new THREE.SphereGeometry(0.6, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2);
-        const barrelGeo = new THREE.CylinderGeometry(0.1, 0.12, 0.9, 8);
-        barrelGeo.translate(0, 0.45, 0);
-        const tMat = new THREE.MeshStandardMaterial({ color: C.fixture.turret, metalness: 0.5, roughness: 0.4 });
-        const eyeMat = neonMat(C.fixture.turretEye);
         this.turrets = lv.turrets.map((t) => {
-            const g = new THREE.Group();
-            const dome = new THREE.Mesh(domeGeo, tMat);
-            dome.position.y = -0.45;
-            const eye = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 6), eyeMat);
-            eye.position.set(0, -0.15, 0.45);
-            const barrel = new THREE.Mesh(barrelGeo, tMat);
-            barrel.position.y = -0.1;
-            dome.castShadow = barrel.castShadow = true;
-            g.add(dome, eye, barrel);
+            const { group: g, barrel } = turretModel();
             g.position.set(t.x, t.y, 0);
             if (!t.up) g.rotation.z = Math.PI;
             this.levelGroup.add(g);
@@ -448,73 +400,39 @@ export class View {
         });
 
         // Landing pads: glowing slabs on their floors.
-        const padGeo = new THREE.BoxGeometry(3, 0.14, 2.6);
         this.pads = lv.pads.map((p) => {
-            const m = new THREE.Mesh(padGeo, neonMat(C.fixture.pad));
-            m.position.set(p.x, p.y + 0.07, 0);
+            const m = padModel();
+            m.position.set(p.x, p.y, 0);
             this.levelGroup.add(m);
             return m;
         });
 
-        // Checkpoint beacons: small spinning diamonds at each switchback.
-        const beaconGeo = new THREE.OctahedronGeometry(0.35);
+        // Checkpoint beacons: small spinning crystals at each switchback.
         this.beacons = lv.checkpoints.map((c) => {
-            const m = new THREE.Mesh(beaconGeo, neonMat(C.fixture.checkpoint));
-            m.position.set(c.x, c.y, -0.8);
-            this.levelGroup.add(m);
-            return m;
+            const b = beaconModel();
+            b.group.position.set(c.x, c.y, -0.8);
+            this.levelGroup.add(b.group);
+            return b;
         });
 
         // Mines: spiked dark spheres with a pulsing eye.
-        const mineGeo = new THREE.IcosahedronGeometry(0.45, 0);
-        const spikeGeo = new THREE.OctahedronGeometry(0.62, 0);
-        const mineMat = new THREE.MeshStandardMaterial({
-            color: C.fixture.mineBody,
-            metalness: 0.6,
-            roughness: 0.4,
-            flatShading: true,
-        });
         this.mines = lv.mines.map(() => {
-            const g = new THREE.Group();
-            const spikes = new THREE.Mesh(spikeGeo, mineMat);
-            spikes.scale.set(0.8, 0.8, 0.8);
-            const eye = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), neonMat(C.fixture.mineEye));
-            eye.position.z = 0.45;
-            eye.name = "eye";
-            g.add(new THREE.Mesh(mineGeo, mineMat), spikes, eye);
+            const g = mineModel();
             this.levelGroup.add(g);
             return g;
         });
 
         // Laser gates: emitters at both ends, a beam between (shown while on, flickering just before).
-        const emitGeo = new THREE.BoxGeometry(0.5, 0.6, 1.2);
-        const emitMat = new THREE.MeshStandardMaterial({
-            color: C.fixture.gateEmitter,
-            metalness: 0.7,
-            roughness: 0.35,
-        });
         this.gates = lv.gates.map((gt) => {
-            const mat = neonMat(C.fixture.gate);
-            mat.transparent = true;
-            const beam = new THREE.Mesh(new THREE.BoxGeometry(gt.x1 - gt.x0, 0.12, 0.12), mat);
-            beam.position.set((gt.x0 + gt.x1) / 2, gt.y, 0);
-            for (const x of [gt.x0 + 0.25, gt.x1 - 0.25]) {
-                const e = new THREE.Mesh(emitGeo, emitMat);
-                e.position.set(x, gt.y, 0);
-                this.levelGroup.add(e);
-            }
-            this.levelGroup.add(beam);
+            const { group, beam, mat } = gateModel(gt.x1 - gt.x0);
+            group.position.set((gt.x0 + gt.x1) / 2, gt.y, 0);
+            this.levelGroup.add(group);
             return { beam, mat };
         });
 
         // Fuel cells.
-        const fGeo = new THREE.BoxGeometry(1, 1, 1);
-        const fMat = new THREE.MeshStandardMaterial({ color: C.fixture.fuelBody, metalness: 0.6, roughness: 0.4 });
-        const fBand = neonMat(C.fixture.fuelBand);
         this.fuel = lv.fuel.map((f) => {
-            const g = new THREE.Group();
-            const band = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.18, 1.05), fBand);
-            g.add(new THREE.Mesh(fGeo, fMat), band);
+            const g = fuelModel();
             g.position.set(f.x, f.y, 0);
             this.levelGroup.add(g);
             return g;
@@ -522,17 +440,9 @@ export class View {
 
         // Reactor: base, dome, glowing core, chimney.
         this.reactor.clear();
-        const rMat = new THREE.MeshStandardMaterial({ color: C.fixture.reactorBody, metalness: 0.7, roughness: 0.35 });
-        const base = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.8, 2.4), rMat);
-        base.position.y = 0.4;
-        const dome = new THREE.Mesh(new THREE.SphereGeometry(1.3, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), rMat);
-        dome.position.y = 0.8;
-        this.reactorCore = new THREE.Mesh(new THREE.SphereGeometry(0.55, 16, 12), neonMat(C.fixture.reactorCoreSwing));
-        this.reactorCore.position.set(0, 1.2, 1.05);
-        const chimney = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.4, 2.6, 12), rMat);
-        chimney.position.set(1.2, 1.9, -0.4);
-        base.castShadow = dome.castShadow = chimney.castShadow = true;
-        this.reactor.add(base, dome, this.reactorCore, chimney, this.reactorLight);
+        const reactor = reactorModel();
+        this.reactorCore = reactor.core;
+        this.reactor.add(reactor.group, this.reactorLight);
         this.reactorLight.position.set(0, 2, 2);
         this.reactor.position.set(lv.reactor.x, lv.reactor.y, 0);
         this.reactor.visible = true;
@@ -593,6 +503,8 @@ export class View {
                 if (!inside) col.multiplyScalar(0.7);
                 // The tile textures average ~75% brightness, so lift the tint to keep the palette.
                 col.multiplyScalar(1.45);
+                const tt = C.rock.typeTint[tile];
+                col.setRGB(col.r * tt[0], col.g * tt[1], col.b * tt[2]);
                 if (TINTLESS.has(tile)) col.lerp(WHITE, C.rock.tintlessLift);
                 col.offsetHSL(0, 0, jitter);
                 rock.setColorAt(i++, col);
@@ -726,6 +638,7 @@ export class View {
         this.pod.visible = p.attached ? alive : true;
         this.pod.position.set(p.x, p.y, 0);
         this.pod.rotation.y = this.time;
+        if (this.pod.visible) this.podCrackle(dt);
         this.setLine(this.rodLine, s, p, p.attached && alive);
         this.setLine(this.beamLine, s, g.beam ?? s, !!g.beam && alive);
 
@@ -744,10 +657,9 @@ export class View {
             const [r, gg, b] = C.fixture.pad;
             (m.material as THREE.MeshBasicMaterial).color.setRGB(r * padGlow, gg * padGlow, b * padGlow);
         });
-        this.beacons.forEach((m, k) => {
-            m.rotation.y = this.time * 1.5 + k;
-            const c = k <= g.checkpoint ? C.fixture.checkpointOn : C.fixture.checkpoint;
-            (m.material as THREE.MeshBasicMaterial).color.setRGB(c[0], c[1], c[2]);
+        this.beacons.forEach((b, k) => {
+            b.shell.rotation.y = this.time * 1.5 + k;
+            b.tint(k <= g.checkpoint ? C.fixture.checkpointOn : C.fixture.checkpoint);
         });
         lv.mines.forEach((m, k) => {
             const grp = this.mines[k];
@@ -762,6 +674,7 @@ export class View {
             const v = 0.5 + 0.5 * Math.sin(this.time * (hunting ? 14 : 3));
             const [r, gg, b] = C.fixture.mineEye;
             (e.material as THREE.MeshBasicMaterial).color.setRGB(r * (0.3 + v), gg * (0.3 + v), b * (0.3 + v));
+            ((grp.getObjectByName("halo") as THREE.Sprite).material as THREE.SpriteMaterial).opacity = 0.3 + 0.4 * v;
         });
         lv.gates.forEach((gt, k) => {
             const { beam, mat } = this.gates[k];

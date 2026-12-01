@@ -92,15 +92,22 @@ with sync_playwright() as p:
     m.wait_for_selector('#boot.ready .menu-btn', timeout=180000)
     m.wait_for_timeout(500)
     m.screenshot(path=f'{out}/mobile-title.png')
-    # Every menu by touch: Options → Done, How to play → Next, Next, Let's fly, Planet select → 1.
+    # Every menu by touch: Options → Done, How to play → four pages (rules, controls, two
+    # carousels, stepped once with ▶), Planet select → 1.
     m.tap('.ls-menu .menu-btn:has-text("Options")')
     m.wait_for_selector('#sheet.open .options', timeout=5000)
     m.screenshot(path=f'{out}/mobile-options.png')
     m.tap('#sheet .sheet-actions .primary')
     m.wait_for_selector('#sheet.open', state='hidden', timeout=5000)
     m.tap('.ls-menu .menu-btn:has-text("How to play")')
-    for _ in range(3):
+    for page in range(4):
         m.wait_for_selector('#sheet.open .howto', timeout=5000)
+        if m.query_selector('#sheet .cr-card'):
+            first = m.text_content('#sheet .cr-text b')
+            m.tap('#sheet .cr-nav[data-step="1"]')
+            assert m.text_content('#sheet .cr-text b') != first, 'carousel ▶ should change the slide'
+            m.wait_for_timeout(600)  # let the preview render a frame
+            m.screenshot(path=f'{out}/mobile-howto-{page + 1}.png')
         m.tap('#sheet .sheet-actions .primary')
     m.wait_for_selector('#sheet.open', state='hidden', timeout=5000)
     m.tap('.ls-menu .menu-btn:has-text("Planet select")')

@@ -24,8 +24,15 @@
  *     Share result, Main menu. Pause: Resume, Restart planet, Sound, Main menu.
  *   - frame(): dt capped at 1/20 s (× 0.75 with the slow assist) → game.update(steer) → HUD →
  *     minimap (15 Hz) → hints → ghost record / playback → govern → engine + music → view.sync.
- *   - Idle: when nothing simulates, the loop runs SETTLE seconds more, then stops and suspends
- *     audio; wake() restarts it. A slow interval polls gamepads so they can wake menus.
+ *   - howto(done): How to play's four pages (ui/menu.ts) in the sheet, Back / Next / Let's fly;
+ *     the carousel pages animate their previews (render/preview.ts), stopped on every page change
+ *     and on close. BINDINGS (the device's HELP rows) feeds its Controls page and the pause card.
+ *   - tour(dt): behind the main menu the attract planet plays like a demo reel: the ship glides a
+ *     smooth spline down the shaft into the pod chamber (TOUR_SPEED, TOUR_SECONDS), leaning and
+ *     firing its engine, then the next planet, through every theme. A CSS tint dims it.
+ *   - Idle: when nothing simulates (no run, or the menu tour is off: a sheet is open, or
+ *     prefers-reduced-motion), the loop runs SETTLE seconds more, then stops and suspends audio;
+ *     wake() restarts it. A slow interval polls gamepads so they can wake menus.
  *   - govern(): average frame > SLOW_MS for SLOW_FOR s → view.degrade(); GRACE s between steps.
  *   - watchContext(): lost WebGL context → reload once; a second loss within a minute → message.
  *   - Phones: startRun keeps the screen awake and enters full screen (player/device.ts); showMenu
@@ -47,11 +54,11 @@
  *   - window.__game / window.__running are read-only test hooks used by scripts/smoke.py.
  *
  * See also: core/game.ts, render/view.ts, ui/menu.ts, core/save.ts, player/input.ts, ui/hud.ts,
- * ui/minimap.ts, fx/audio.ts, render/tier.ts; DESIGN.md "12. UI", "14. Frame loop, idle and boot".
+ * ui/minimap.ts, fx/audio.ts, render/tier.ts; CONTRIBUTING.md "12. UI", "14. Frame loop, idle and boot".
  */
 import "./styles.css";
 import { Game, type GameEvent } from "./core/game";
-import { applyUiColors, COLORS, themeFor, type RGB } from "./core/palette";
+import { applyUiColors, COLORS, PLANET_THEMES, themeFor, type RGB } from "./core/palette";
 import {
     ghostPose,
     GHOST_DT,
@@ -67,19 +74,21 @@ import { isMuted, setEngine, setMusicIntensity, setVolumes, sfx, suspendAudio, t
 import { enterFullscreen, keepAwake } from "./player/device";
 import { clearInput, HELP, isTouch, pollPads, setPadHandler, setStickThrust, setupInput, steer } from "./player/input";
 import { detectTier, TIER_SETTINGS, type Tier } from "./render/tier";
+import { animatePreviews } from "./render/preview";
 import { View } from "./render/view";
 import { drawHud } from "./ui/hud";
 import {
     clock,
     closeSheet,
+    HOWTO_PAGES,
     howtoBody,
-    howtoPages,
     menuBack,
     menuNav,
     menuSelect,
     optionsBody,
     planetSelectBody,
     renderMainMenu,
+    wireCarousels,
     sheetOpen,
     showIntro,
     showSheet,
@@ -115,6 +124,8 @@ const BUZZ: Partial<Record<GameEvent, number>> = {
     pad: 12,
 };
 
+/** The device's control bindings as rows (pause dialog and How to play's Controls page). */
+const BINDINGS = HELP.map(([k, v]) => `<div class="binding"><kbd>${k}</kbd><span>${v}</span></div>`).join("");
 const DAILY_SEED = todaySeed();
 const DAILY_N = 15 + (DAILY_SEED % 40); // difficulty of today's daily planet (bands 2-6)
 const DAILY_KEY = String(DAILY_SEED);
@@ -124,6 +135,12 @@ const hintsShown = new Set<string>();
 const KEY_NAME = isTouch ? { shield: "◎", fire: "●" } : { shield: "↓ / S / Shift", fire: "Space" };
 
 const SETTLE = 1.5; // seconds the loop keeps drawing after play stops, before idling
+/** Menu backdrop: seconds per planet in the attract tour, and how many planets it cycles. */
+const TOUR_SECONDS = 8,
+    TOUR_SPEED = 10, // average glide speed (u/s), about a pilot's
+    TOUR_PLANETS = PLANET_THEMES.length;
+/** Reduced motion: the menu backdrop stays still (and the loop idles) instead of touring. */
+const STILL = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const SLOW_MS = 26, // governor: frame time that counts as slow,
     SLOW_FOR = 2, // for this long,
     GRACE = 3; // then this long to settle after a quality step or a new planet
@@ -137,6 +154,10 @@ const bar = document.querySelector<HTMLElement>(".ls-bar span")!,
 
 let view: View;
 let attract: Game;
+// Attract tour: time on the current planet, and its flight path (start → switchbacks → pod).
+let tourT = 0;
+let tourPath: { x: number; y: number }[] = [];
+let tourLen = 0;
 let game: Game | null = null;
 let mode: "campaign" | "daily" = "campaign";
 let paused = false;
@@ -256,19 +277,31 @@ function newGame() {
 }
 
 function howto(done: () => void) {
-    const pages = howtoPages().length;
-    const page = (i: number): void =>
-        void showSheet({
+    const pages = HOWTO_PAGES.length;
+    // The carousel pages animate their previews with a small WebGL renderer, freed on every page
+    // change and when How to play closes.
+    let stopPreviews = () => {};
+    const leave = (next: () => void) => () => {
+        stopPreviews();
+        stopPreviews = () => {};
+        next();
+    };
+    const page = (i: number): void => {
+        showSheet({
             title: "How to play",
-            body: howtoBody(i),
+            body: howtoBody(i, BINDINGS),
             actions: [
-                ...(i > 0 ? [{ label: "Back", action: () => page(i - 1) }] : []),
+                ...(i > 0 ? [{ label: "Back", action: leave(() => page(i - 1)) }] : []),
                 i < pages - 1
-                    ? { label: "Next", kbd: "Enter", primary: true, action: () => page(i + 1) }
-                    : { label: "Let's fly", kbd: "Enter", primary: true, action: done },
+                    ? { label: "Next", kbd: "Enter", primary: true, action: leave(() => page(i + 1)) }
+                    : { label: "Let's fly", kbd: "Enter", primary: true, action: leave(done) },
             ],
-            onBack: i > 0 ? () => page(i - 1) : done,
+            onBack: leave(i > 0 ? () => page(i - 1) : done),
         });
+        const body = document.querySelector<HTMLElement>("#sheet .sheet-body")!;
+        wireCarousels(body);
+        stopPreviews = animatePreviews(body);
+    };
     page(0);
 }
 
@@ -529,7 +562,9 @@ function wake() {
 function frame(now: number) {
     let dt = Math.min((now - last) / 1000, 1 / 20);
     last = now;
-    const active = !!game && !paused;
+    // Behind the main menu (no run, no sheet open) the attract planet tours, so the loop stays on.
+    const touring = !game && !STILL && !sheetOpen();
+    const active = (!!game && !paused) || touring;
     idleFor = active ? 0 : idleFor + dt;
     if (idleFor > SETTLE) {
         running = false;
@@ -552,10 +587,92 @@ function frame(now: number) {
             minimap.draw(game);
         }
         govern(now, game);
-    } else if (!game) view.setGhost(null);
+    } else if (!game) {
+        view.setGhost(null);
+        if (touring) tour(dt);
+    }
     setEngine(!!game && active && game.thrusting && game.phase === "play");
     setMusicIntensity(game ? (game.critical >= 0 ? 1 : 0.2) : 0);
     view.sync(game ?? attract, paused ? 0 : dt);
+}
+
+/**
+ * Menu backdrop like a demo reel: fly the attract ship along the current planet's shaft so the
+ * camera tours it, then move on to the next planet, through every theme. The path is a smooth
+ * Catmull-Rom curve through the start, the switchbacks (each leg is carved tunnel) and the pod
+ * chamber; the ship covers its last TOUR_SPEED × TOUR_SECONDS units, surging and easing, drifting
+ * a little side to side, leaning into turns and firing its engine when it brakes. The attract
+ * Game is never simulated.
+ */
+function tour(dt: number) {
+    tourT += dt;
+    if (tourT > TOUR_SECONDS || !tourPath.length) {
+        if (tourPath.length) attract = new Game((attract.levelNo % TOUR_PLANETS) + 1);
+        tourT = 0;
+        const lv = attract.level;
+        tourPath = spline([lv.start, ...lv.checkpoints, { x: lv.pod.x, y: lv.pod.y + 2.5 }]);
+        tourLen = 0;
+        for (let i = 1; i < tourPath.length; i++)
+            tourLen += Math.hypot(tourPath[i].x - tourPath[i - 1].x, tourPath[i].y - tourPath[i - 1].y);
+    }
+    // Progress u: eased in and out, with a gentle surge (still always forward: the sine term's
+    // slope never outweighs the ease's in the middle, and both vanish at the ends).
+    const k = Math.min(1, tourT / TOUR_SECONDS);
+    const u = k * k * (3 - 2 * k) + 0.03 * Math.sin(6 * Math.PI * k);
+    const span = Math.min(tourLen, TOUR_SPEED * TOUR_SECONDS);
+    let d = tourLen - span + span * u;
+    let x = tourPath[tourPath.length - 1].x,
+        y = tourPath[tourPath.length - 1].y,
+        nx = 0,
+        ny = 0;
+    for (let i = 1; i < tourPath.length; i++) {
+        const a = tourPath[i - 1],
+            b = tourPath[i];
+        const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+        if (d <= len) {
+            x = a.x + ((b.x - a.x) * d) / len;
+            y = a.y + ((b.y - a.y) * d) / len;
+            nx = -(b.y - a.y) / len; // normal to the path, for the side-to-side drift
+            ny = (b.x - a.x) / len;
+            break;
+        }
+        d -= len;
+    }
+    const drift = 0.9 * Math.sin(tourT * 1.3) * Math.sin(Math.PI * k);
+    x += nx * drift;
+    y += ny * drift;
+    // Velocity (smoothed) and acceleration drive the lean and the engine, like a pilot flying.
+    const s = attract.ship;
+    const h = Math.max(dt, 1e-3);
+    const vx = s.vx + ((x - s.x) / h - s.vx) * Math.min(1, dt * 8),
+        vy = s.vy + ((y - s.y) / h - s.vy) * Math.min(1, dt * 8);
+    const ax = (vx - s.vx) / h,
+        ay = (vy - s.vy) / h;
+    const lean = Math.max(-0.7, Math.min(0.7, -vx * 0.05 - ax * 0.06));
+    s.a += (lean - s.a) * Math.min(1, dt * 4);
+    attract.thrusting = tourT > 0.3 && ay > 1.2; // braking a descent, or climbing
+    Object.assign(s, { x, y, vx, vy });
+}
+
+/** A Catmull-Rom curve through pts, sampled 10 times per segment. */
+function spline(pts: { x: number; y: number }[]) {
+    const out: { x: number; y: number }[] = [];
+    for (let i = 0; i < pts.length - 1; i++) {
+        const p0 = pts[Math.max(0, i - 1)],
+            p1 = pts[i],
+            p2 = pts[i + 1],
+            p3 = pts[Math.min(pts.length - 1, i + 2)];
+        for (let j = 0; j < 10; j++) {
+            const t = j / 10,
+                t2 = t * t,
+                t3 = t2 * t;
+            const c = (a: number, b: number, e: number, f: number) =>
+                0.5 * (2 * b + (e - a) * t + (2 * a - 5 * b + 4 * e - f) * t2 + (3 * b - a - 3 * e + f) * t3);
+            out.push({ x: c(p0.x, p1.x, p2.x, p3.x), y: c(p0.y, p1.y, p2.y, p3.y) });
+        }
+    }
+    out.push(pts[pts.length - 1]);
+    return out;
 }
 
 function govern(now: number, g: Game) {
@@ -652,9 +769,7 @@ async function startup() {
 
 applyUiColors();
 setupInput();
-document.querySelector("#pause .bindings")!.innerHTML = HELP.map(
-    ([k, v]) => `<div class="binding"><kbd>${k}</kbd><span>${v}</span></div>`
-).join("");
+document.querySelector("#pause .bindings")!.innerHTML = BINDINGS;
 document.querySelector(".ls-controls")!.textContent = HELP.slice(0, 4)
     .map(([k, v]) => `${k} ${v}`)
     .join("   ·   ");

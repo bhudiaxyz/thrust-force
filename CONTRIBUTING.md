@@ -29,7 +29,7 @@ This document covers how the game is built: module layout, data model, generatio
 
 - **The genre's core feel**: rotation, thrust, gravity and momentum, with a heavy pod on a rigid rod. Everything else exists to stress that feel.
 - **Original content**: levels, planet names, art and sound are all generated or written for this project. Classic Amiga thrust games inspired the mechanics; _Tron_ (neon lines on dark geometry) and _Minecraft_ (voxel blocks, pixel-art textures) inspired the look.
-- **Small, plain code**: about 4,800 lines of TypeScript in 16 modules across six folders. There's no game engine, no ECS and no physics library. Rules are plain functions over plain objects.
+- **Small, plain code**: about 6,300 lines of TypeScript in 19 modules across six folders. There's no game engine, no ECS and no physics library. Rules are plain functions over plain objects.
 - **Testable core**: the simulation and content generators (`world/level`, `core/game`, `world/names`, `core/random`, `core/palette`, the `render/tier` classifier, `render/rock`'s `blockAt`) touch no DOM, so they run headless under Node.
 - **Everywhere**: static GitHub Pages hosting, desktop and mobile, smooth on devices about 7 years old, with extra fidelity on capable hardware.
 
@@ -64,14 +64,16 @@ src/
     device.ts           phones: screen wake lock during a run, full screen on touch devices
   render/
     view.ts             three.js scene: ship, pod, fixtures, threats, ghost, streamed rock, stars, camera, post-FX
-    rock.ts             voxel block types: placement rule, pixel-art atlas, instanced rock material
+    models.ts           every model (ship, pod, turret, mine, gate, fuel cell, reactor, pad, beacon) + glows, lightning
+    preview.ts          How to play's animated turntables of those models (one small WebGL renderer)
+    rock.ts             voxel block types: planet geology, placement rule, pixel-art atlas, instanced rock material
     tier.ts             GPU classification + per-tier quality table (classifier is pure)
   fx/
     effects.ts          sparks, voxel explosions, exhaust, ribbon trails, cave dust; shared sprite helpers
     audio.ts            WebAudio effects, engine rumble and procedural music
   ui/
     hud.ts              HUD writer (DOM writes only on change)
-    menu.ts             main menu, dialog sheets (planet select, options, how to play, summary), intro card
+    menu.ts             main menu, dialog sheets (planet select, options, four-page how to play, summary), intro card
     minimap.ts          2D-canvas planet map with live markers; static planet preview
 public/
   manifest.webmanifest  installable app (full screen, icons)
@@ -150,7 +152,20 @@ The split keeps the logic checkable without a browser, and it lets the title scr
 | `leadAim`              | 0 (until 31) | 30% → 90%  | turrets that lead their shots, from 31        |
 | `reversed`             | 20, 30, 40 … | —          | gravity pulls up (each band's last planet)    |
 
-New mechanics arrive at the start of a band so each one gets introduced on its own: mines in band 2 (planet 11), laser gates in band 3 (21), leading turrets in band 4 (31), and gravity reverses on the last planet of each band from planet 20 (never in band 1). "Harder" means heavier gravity and more, faster, better-aimed turrets. "More complex to navigate" means deeper planets with more switchbacks, dead ends, loops, caverns and tighter, more wobbly tunnels. The curve is stored on the level as `lv.diff`; `game.ts` reads the turret knobs from it. `check.ts` asserts that no knob ever eases from one planet to the next, that band 1 stays gentle and that band 2 is a clear step up (§15).
+**Warm-up** (`TRAINING_PLANETS` = 5): planets 1–5 ease the flying knobs further, blending from the `TRAINING` values on planet 1 to the curve by planet 6 (`ease = max(0, 1 − (n − 1) / 5)`, each knob `L + (TRAINING − L)·ease`). Planet 6 onwards is unaffected.
+
+| Knob (warm-up)                | Planet 1  | Planet 5    | Planet 6 (curve) |
+| ----------------------------- | --------- | ----------- | ---------------- |
+| `gravity`                     | 1.6       | 2.28        | 2.46             |
+| `depth`                       | 56        | 77          | 82               |
+| `radius` / `minRadius`        | 6.2 / 4.8 | 5.55 / 4.31 | 5.38 / 4.19      |
+| `wobble`                      | 0.3       | 0.55        | 0.61             |
+| `turretInterval`              | 7 s       | 4.97 s      | 4.46 s           |
+| `turretRange` / `bulletSpeed` | 14 / 4.5  | 18.9 / 6.56 | 20.1 / 7.1       |
+| `aimSpread`                   | ±0.6      | ±0.44       | ±0.40            |
+| `reactorHp`                   | 5         | 8           | 8                |
+
+New mechanics arrive at the start of a band so each one gets introduced on its own: mines in band 2 (planet 11), laser gates in band 3 (21), leading turrets in band 4 (31), and gravity reverses on the last planet of each band from planet 20 (never in band 1). "Harder" means heavier gravity and more, faster, better-aimed turrets. "More complex to navigate" means deeper planets with more switchbacks, dead ends, loops, caverns and tighter, more wobbly tunnels. The curve is stored on the level as `lv.diff`; `game.ts` reads the turret knobs from it. `check.ts` asserts that no knob ever eases from one planet to the next, that band 1 stays gentle, that band 2 is a clear step up, and that the warm-up is in place (§15).
 
 ### 5.2 Generation
 
@@ -260,28 +275,40 @@ Above `exitY` with the pod and/or a critical reactor, the planet completes: the 
 
 ### 7.3 Voxel block types (`render/rock.ts`)
 
-Eight block types, each a 16 × 16 pixel-art tile painted at runtime into an **atlas** (no image files):
+Eleven block types, each painted as **four variants** of a 16 × 16 pixel-art tile at runtime into one **atlas** (no image files; type `t`'s variant `v` is column `t·4 + v`). Albedo tiles are greyscale; the planet palette tints them through the per-instance colour, shifted slightly per type by `COLORS.rock.typeTint` (warm sandstone, cool shale and basalt…).
 
-| Tile    | Look                                   | Where (`blockAt`)                                  |
-| ------- | -------------------------------------- | -------------------------------------------------- |
-| Topsoil | bright crust with drips over earth     | surface skin (air above, at the surface)           |
-| Gravel  | dense light and dark pebbles           | up to 4 cells under the surface; some deep regions |
-| Stone   | speckled grey, hairline cracks         | low-frequency noise regions                        |
-| Strata  | wobbling sediment bands                | noise regions                                      |
-| Cobble  | wrapped Voronoi cells with dark mortar | noise regions                                      |
-| Basalt  | vertical columns with dark joints      | bottom ~22% of the planet (wavy edge)              |
-| Ore     | stone with **glowing** amber veins     | ~7% of air-facing cells deeper than 6              |
-| Crystal | dark matrix, **glowing** cyan facets   | ~4% of air-facing cells deeper than 15             |
+| Tile      | Look                                        | Where (`blockAt`)                              |
+| --------- | ------------------------------------------- | ---------------------------------------------- |
+| Topsoil   | bright crust with drips over earth          | surface skin (air above, at the surface)       |
+| Gravel    | dense light and dark pebbles                | up to 4 cells under the surface; a region type |
+| Stone     | speckled grey, hairline cracks              | region type                                    |
+| Strata    | wobbling sediment bands                     | region type                                    |
+| Cobble    | wrapped Voronoi cells with dark mortar      | region type                                    |
+| Sandstone | cross-bedded laminae between bedding planes | region type                                    |
+| Shale     | thin dark plates, lit tops, flaky breaks    | region type                                    |
+| Fossil    | stone with spiral shell imprints            | region type (rarer)                            |
+| Basalt    | vertical columns with dark joints           | bottom ~22% of the planet (wavy edge)          |
+| Ore       | stone with **glowing** amber veins          | ~7% of air-facing cells deeper than 6          |
+| Crystal   | dark matrix, **glowing** cyan facets        | ~4% of air-facing cells deeper than 15         |
 
-Region noise is seeded by the planet number, so each planet's strata differ. `rockMaterial(bump)` is a `MeshStandardMaterial` patched in `onBeforeCompile`:
+**Geology per planet**: `geology(n)` (seeded, cached) draws 3–4 region types from Stone, Strata, Cobble, Gravel, Sandstone, Shale and Fossil, their shares of the rock (Fossil beds count half) and a region scale (broad or patchy), so planets differ in character, not just colour. Region noise is seeded by the planet number too. `rockMaterial(bump)` is a `MeshStandardMaterial` patched in `onBeforeCompile`:
 
-- **Tile UVs**: the vertex shader derives tile-local coordinates from object-space position on each face (`vLocal`), so the 1×1×3 box repeats a tile 3 times along its depth instead of stretching it. The fragment shader picks the atlas tile with `aTile` and `fract()`. Nearest filtering without mipmaps keeps pixels crisp and makes the `fract` seams invisible.
+- **Variants**: each cell picks one of the four variants and whether to mirror it, from a hash of its position (`instanceMatrix`), so neighbouring cells of one type never repeat.
+- **Tile UVs**: the vertex shader derives tile-local coordinates from object-space position on each face (`vLocal`), so the 1×1×3 box repeats a tile 3 times along its depth instead of stretching it. The fragment shader picks the atlas tile with `aTile`, the variant and the mirror, and `fract()`. Nearest filtering without mipmaps keeps pixels crisp and makes the `fract` seams invisible.
 - **Glow**: an emissive atlas lights only the ore and crystal pixels, so they bloom. They **breathe**: the emissive pulses slowly, each cell offset by its position (`vPhase` from `instanceMatrix`), driven by `setRockTime(mat, t)` each frame.
-- **Bump relief** (high tiers): the albedo atlas doubles as a bump map. The bump chunk is replaced so it samples through `tileUv()` but takes screen-space derivatives from the continuous `vLocal`; otherwise every `fract()` wrap would read as a cliff in the height field. `customProgramCacheKey` keeps the bump and plain variants apart.
+- **Bump relief** (high tiers): the albedo atlas doubles as a bump map. The bump chunk is replaced so it samples through `tileUv()` but takes screen-space derivatives from the continuous `vLocal`; otherwise every `fract()` wrap would read as a cliff in the height field. Mirrored cells flip the x derivative too. `customProgramCacheKey` keeps the bump and plain variants apart.
 
 ### 7.4 Per-frame posing (`sync`)
 
-Ship (extruded arrowhead, neon `EdgesGeometry` outline, canopy, flickering flame cone, spinning shield ring), pod (metal orb, amber torus) with the **tow rod** and **tractor beam** as two-vertex `Line`s, turret barrels tracking the ship (±1.3 rad), fuel-cell fill, reactor core (gentle pulse; dim while stunned; red strobe when critical; gone at 0), and bullets (a `Points` layer refilled in place). Per planet it also draws **landing pads** (green slabs that pulse while refuelling), **checkpoint beacons** (spinning diamonds that light up once passed), **mines** (spiked dark spheres whose red eye pulses faster when hunting) and **laser gates** (two emitters and a red beam, flickering just before it switches on). The **ghost** is the hull drawn translucent, posed from `setGhost()` each frame. The per-frame path **allocates nothing**: scratch objects and element-wise buffer writes only.
+Every model is built by `render/models.ts`, shared with How to play's previews (§12.1); each call makes fresh geometry and materials. Ship (extruded arrowhead, neon `EdgesGeometry` outline, canopy, flickering flame cone, spinning shield ring), pod (metal orb, amber torus, **crackling lightning**) with the **tow rod** and **tractor beam** as two-vertex `Line`s, turret barrels tracking the ship (±1.3 rad), fuel-cell fill, reactor core (gentle pulse; dim while stunned; red strobe when critical; gone at 0), and bullets (a `Points` layer refilled in place). Per planet it also draws **landing pads** (green slabs that pulse while refuelling), **checkpoint beacons** (spinning crystals that light up once passed), **mines** (spiked dark spheres whose red eye pulses faster when hunting) and **laser gates** (two emitters and a red beam, flickering just before it switches on).
+
+Fixture effects (all in `models.ts`):
+
+- **Glows**: `glowSprite(rgb, size, opacity)` is a camera-facing additive sprite over one cached radial texture. Turrets and mines carry a red **danger** glow and a faint red emissive heat on the body (the mine's halo pulses with its eye); fuel cells a green halo and a faint green inner glow; beacons a halo in their colour.
+- **Lightning**: `lightning(arcs, rgb, point)` redraws jagged bolts every 60–140 ms (each lit 80% of the time) with a per-frame flicker, brightest mid-bolt. The pod's 4 bolts jump between points on its surface, bowing out, so they wrap it in 3D (`crackle(dt)`, called by View and the preview). A gate's 3 bolts span stretches of the beam, jittering around it, inside a soft laser-glow box; they're children of the beam, so they show and hide with it.
+- **Pad guides**: three holographic chevrons drift down onto the pad and fade, on a loop, and four corner lights blink: "safe to land here".
+- **Beacon**: a lit, faceted crystal shell (it catches the light instead of reading flat) around a glowing core; `tint(rgb)` sets unpassed / passed.
+- Gate bolts and pad guides animate themselves from `onBeforeRender` (`animateOnRender`), so neither View nor the preview needs to drive them. The **ghost** is the hull drawn translucent, posed from `setGhost()` each frame. The per-frame path **allocates nothing**: scratch objects and element-wise buffer writes only.
 
 ### 7.5 Post-processing and shadows
 
@@ -303,7 +330,7 @@ Ship (extruded arrowhead, neon `EdgesGeometry` outline, canopy, flickering flame
 
     With `nearRock` (a blast against a wall), about 30% of the cubes take the planet's rock colour (`setRockColour`), tying explosions to the landscape.
 
-- **Ribbon trails**: `trail(i, x, y, on, hot, dt)` draws two glowing triangle strips (0 = ship tail, 1 = towed pod) in the planet's neon, tapering and fading to the tail and brighter while thrusting. A jump of more than 4 units (a respawn) restarts them.
+- **Engine trails**: `trail(i, x, y, on, hot, dt)` draws two glowing triangle strips (0 = ship tail, starting just past the rear wing tips; 1 = towed pod) in the planet's neon, brighter while thrusting. Each point lives `TRAIL_LIFE` (0.45 s), so the tail tapers and fades a short way behind at any speed or frame rate; as the oldest points die they shed drifting neon sparks (60% each, while the trail is warm), so the tail breaks up instead of ending like a ribbon. A jump of more than 4 units (a respawn) restarts them.
 - **Cave dust** (high tiers): motes drifting in a 60 × 44 box that wraps around the camera, shown only inside the planet.
 - **Dust clumps** (every tier: 40 / 28 / 20 / 12 clumps by tier, `clumps`): small clusters of `CLUMP_N` (8) faint motes within `CLUMP_R` (0.7) that drift as one in the same wrapped box, swirl slowly and breathe. Each clump takes one colour source for the planet (its neon, its rock, ore amber `clumpOre` or crystal cyan `clumpCrystal`), scaled by `CLUMP_DIM` (0.5) so they stay faint; `setNeon` / `setRockColour` recolour them on a new planet. They're depth-tested, so rock hides them and they only show in open cave.
 - `hiddenObjects()` and `setDebrisWarm()` let `View.warmup()` compile these shaders before play (§10.3). `dotTexture()` and `pointsLayer()` are shared with `View` for bullets and stars.
@@ -366,11 +393,12 @@ Plain DOM over the canvas, styled by `styles.css` from palette-driven CSS variab
 
 ### 12.1 Screens
 
-- **Splash and main menu** (`#boot`): follows voxel-planet's boot screen, rethemed. A deep-space gradient with twinkling CSS stars and a masked cyan scan grid, an emblem of the ship inside two counter-rotating orbit rings with the amber pod circling (the favicon is the same emblem), the title, a rule and the tagline. The bar tracks **real boot steps** (§14.3); then `#boot.ready` swaps it for the **main menu** (`.ls-menu`) over the live attract scene: **Continue** (the next uncleared planet), **New game** (How to play on first run), **Planet select**, **Daily planet**, **Options**, **How to play**. On short screens (landscape phones) the splash compacts and the menu goes two-column, so every item stays on screen; a smoke test asserts this.
+- **Splash and main menu** (`#boot`): follows voxel-planet's boot screen, rethemed. A deep-space gradient with twinkling CSS stars and a masked cyan scan grid, an emblem of the ship inside two counter-rotating orbit rings with the amber pod circling (the favicon is the same emblem), the title, a rule and the tagline. The bar tracks **real boot steps** (§14.3); then `#boot.ready` swaps it for the **main menu** (`.ls-menu`) over the attract **tour**: **Continue** (the next uncleared planet), **New game** (How to play on first run), **Planet select**, **Daily planet**, **Options**, **How to play**. On short screens (landscape phones) the splash compacts and the menu goes two-column, so every item stays on screen; a smoke test asserts this.
+- **Menu backdrop tour** (`tour()` in main.ts): behind the main menu the attract planet plays like a demo reel. The ship glides a Catmull-Rom spline through the start, the switchbacks and the pod chamber, covering the last `TOUR_SPEED × TOUR_SECONDS` (10 u/s × 8 s) with a gentle surge, side-to-side drift, a lean into turns and its engine firing when it brakes; then the next planet, through every theme (24). The attract `Game` is never simulated. `#boot.ready` lays a 50% dark tint over it so it never competes with the menu. It pauses while a sheet is open and doesn't run with `prefers-reduced-motion`.
 - **Sheets** (`#sheet`, `ui/menu.ts` `showSheet`): one modal dialog styled like pause (the CSS is shared via `:is(#pause, #sheet)`), above the splash. It hosts:
     - **Planet select**: a grid of planets 1 to cleared + 1, each with its name and medal stars.
     - **Options**: music and effects volume, Quality (tier override, applies on reload), colour-blind minimap, best-run ghost, stick thrust point, left-handed layout (touch), hints, and the three assists. Changes apply live and persist.
-    - **How to play**: three illustrated pages (fly, tow, reactor) with device-specific controls.
+    - **How to play**: four pages, stepped with Back / Next / Let's fly: **How to play** (the rules, worded for the device), **Controls** (the device's bindings, the same rows as the pause card), **Obstacles & dangers** (turret, homing mine, laser gate, reactor) and **Ship & helpers** (your ship, the pod, fuel cell, landing pad, checkpoint). The last two are carousels: one animated 3D preview at a time (`render/preview.ts`: the game's own models on a slow turntable, posed as in play: flame and shield, barrel sweep, eye pulse, gate cycle, core pulse, crackle), with ◀ n / N ▶ beneath it, a name, when it appears and what it does. One small WebGL renderer draws whichever canvas is visible; it's freed on every page change and when the sheet closes, and without a spare context the canvas just stays blank.
     - **Planet summary**: stars, bonus rows counting up (pod, planet destroyed, time vs par), total, "new best", ships lost; Next planet / Main menu (daily: Main menu).
 - **Planet intro card** (`#intro`): on each planet load, a 3.2 s card under the HUD with the planet number and name, theme, gravity (and "reversed!"), turrets, mines, gates, par, and a pixel map preview (`Minimap.preview`).
 - **HUD** (`ui/hud.ts`): score, "Planet n: Name", ships, fuel bar (blinks red under 20), reactor HP bar, critical countdown, a fading message line. It's `pointer-events: none`.
@@ -406,7 +434,7 @@ Plain DOM over the canvas, styled by `styles.css` from palette-driven CSS variab
 
 ### 14.2 Idle
 
-When nothing is simulating (splash, paused, game over), the loop keeps drawing for `SETTLE` = 1.5 s so the camera, particles and debris come to rest, then **stops requesting frames** and suspends audio: no GPU or CPU work while idle. `wake()` restarts it on any key, pointer, wheel or resize, a pause toggle or launch. A hidden tab or minimised window pauses a running game.
+When nothing is simulating (splash, paused, game over, a sheet open over the menu; the menu itself counts as active while its backdrop tours, unless `prefers-reduced-motion`), the loop keeps drawing for `SETTLE` = 1.5 s so the camera, particles and debris come to rest, then **stops requesting frames** and suspends audio: no GPU or CPU work while idle. `wake()` restarts it on any key, pointer, wheel or resize, a pause toggle or launch. A hidden tab or minimised window pauses a running game.
 
 ### 14.3 Boot
 
@@ -428,13 +456,13 @@ Then options are applied and the main menu shows. Any error lands in the splash 
     3. A tilted idle ship falls, crashes once, loses a life and respawns.
     4. Grabbing the pod from closer than the rod length doesn't crash and lifts it; carrying it above `exitY` completes the planet with a result, **waits** for the summary, and `next()` loads planet 2.
     5. GPU renderer strings for current and about 7-year-old devices map to the expected tiers.
-    6. All eight block types appear; topsoil only on the surface skin; ore and crystal only on air-facing cells.
-    7. Difficulty never eases from one planet to the next (mines, gates and lead aim included), saturates at planet 100, and planet 1 is roomy.
+    6. All eleven block types appear across planets 1–24; each planet shows at least three region types; topsoil only on the surface skin; ore and crystal only on air-facing cells; a colour shift per type.
+    7. Difficulty never eases from one planet to the next (mines, gates and lead aim included), saturates at planet 100, and planet 1 is roomy; the warm-up holds (planet 1's gravity under 75% of planet 6's, its turrets firing far less often, a short shaft) and planet 6 is back on the curve.
     8. Theme names are distinct within a cycle, themes wrap, and `evenGlow` lands every neon on `NEON_LUMA`.
     9. The 100 hand-picked names are unique; planets 1–200 are all distinct (`tooSimilar`); the daily name avoids every hand-picked one; every name is one capitalised word, and generated names are stable.
     10. Passing a checkpoint makes it the respawn point; resting on a pad refuels; mines start on planet 11 and gates on 21; no leading turrets before 31; reversed gravity on 20 and never in band 1; band 1 stays gentle and band 2 is a clear step up; an upside-down slow ceiling touchdown lands on a reversed planet; a daily seed changes the layout deterministically.
     11. The ghost turns the short way across ±180°; thrust skips the death pause only after the first 0.7 s; a shot absorbed by the shield emits `shieldHit` and isn't fatal.
-- **`python scripts/smoke.py [out_dir] [tier]`**: Playwright (Chromium on SwiftShader) against `npm run preview`, with a preloaded save (3 planets cleared, tutorial seen). Desktop: Continue is offered; Options opens and closes; Planet select lists planets 1–4 and starts planet 2; the intro card shows; thrust, rotate, fire; pause, the loop **idling** while paused and waking on resume; the planet summary after towing the pod out, and Next planet; pause → Main menu. Emulated 412 × 860 touch phone: Options, How to play (three pages), Planet select and pause → Main menu by tap; the nipplejs stick (steer, then full push → thrust); holding ◎ and ▲ and verifying release. Landscape 860 × 412 phone: every main-menu item is on screen, and Options works by tap. It fails on any page error and saves screenshots. Software GL runs at a few fps, so every check **polls** game state through `window.__game` / `window.__running` instead of sleeping, and boot waits up to 3 minutes (the high tier in software is slow).
+- **`python scripts/smoke.py [out_dir] [tier]`**: Playwright (Chromium on SwiftShader) against `npm run preview`, with a preloaded save (3 planets cleared, tutorial seen). Desktop: Continue is offered; Options opens and closes; Planet select lists planets 1–4 and starts planet 2; the intro card shows; thrust, rotate, fire; pause, the loop **idling** while paused and waking on resume; the planet summary after towing the pod out, and Next planet; pause → Main menu. Emulated 412 × 860 touch phone: Options, How to play (four pages, stepping each carousel with ▶ and checking the slide changes), Planet select and pause → Main menu by tap; the nipplejs stick (steer, then full push → thrust); holding ◎ and ▲ and verifying release. Landscape 860 × 412 phone: every main-menu item is on screen, and Options works by tap. It fails on any page error and saves screenshots. Software GL runs at a few fps, so every check **polls** game state through `window.__game` / `window.__running` instead of sleeping, and boot waits up to 3 minutes (the high tier in software is slow).
 - **`npm run typecheck`** and **`npm run format`** (Prettier with the repo's `.prettierrc`).
 
 ## 16. Build and deployment
@@ -450,30 +478,34 @@ Then options are applied and the main menu shows. Any error lands in the splash 
 
 Feel constants are in `CFG` (`core/game.ts`); per-planet scaling is in `difficulty()` (§5.1); visual budgets are in `TIER_SETTINGS` (§10.1); colours are in `palette.ts` (§9).
 
-| Constant                    | Value             | Effect                                        |
-| --------------------------- | ----------------- | --------------------------------------------- |
-| `thrust`                    | 15 u/s²           | engine power (vs gravity 2.4 → 7.2)           |
-| `turn`                      | 4.3 rad/s         | rotation speed                                |
-| `drag`                      | 0.04 /s           | how long momentum lasts                       |
-| `fuelMax`                   | 100               | tank size                                     |
-| `thrustBurn` / `shieldBurn` | 4.5 / 8 per s     | fuel economy                                  |
-| `rodLen`                    | 4.5               | default rod length (actual = grab distance)   |
-| `podMass`                   | 1.6               | pod weight relative to the ship               |
-| `grab`                      | 5.5               | tractor reach for the pod                     |
-| `bulletSpeed` / `reload`    | 24 / 0.17 s       | player gun                                    |
-| `reactorTime`               | 10 s              | escape window                                 |
-| `stun`                      | 4 s               | turret silence per reactor hit                |
-| `MAX_DIFFICULTY_AT`         | 100               | planet where the curve reaches full           |
-| `BAND`                      | 10                | planets per difficulty band                   |
-| `skipDeathAfter`            | 0.7 s             | death pause before thrust / fire skips it     |
-| `NEON_LUMA`                 | 1.4               | perceived brightness of every theme's neon    |
-| `CHUNK` / `MARGIN`          | 24 / 12 rows      | rock streaming slice size / extra rock        |
-| governor                    | 26 ms · 2 s · 3 s | slow threshold · sustain · grace              |
-| `padRefuel`                 | 15 /s             | landing-pad refuel rate                       |
-| `checkpointReach`           | 5                 | how close a switchback counts as passed       |
-| `mineSight` / `mineSpeed`   | 12 / 2.4 u/s      | mine detection range / base homing speed      |
-| `GATE_ON` / `GATE_WARN`     | 55% / 0.4 s       | gate duty cycle / flicker before switching on |
-| `GHOST_DT`                  | 0.1 s             | ghost sample interval                         |
+| Constant                      | Value             | Effect                                        |
+| ----------------------------- | ----------------- | --------------------------------------------- |
+| `thrust`                      | 15 u/s²           | engine power (vs gravity 2.4 → 7.2)           |
+| `turn`                        | 4.3 rad/s         | rotation speed                                |
+| `drag`                        | 0.04 /s           | how long momentum lasts                       |
+| `fuelMax`                     | 100               | tank size                                     |
+| `thrustBurn` / `shieldBurn`   | 4.5 / 8 per s     | fuel economy                                  |
+| `rodLen`                      | 4.5               | default rod length (actual = grab distance)   |
+| `podMass`                     | 1.6               | pod weight relative to the ship               |
+| `grab`                        | 5.5               | tractor reach for the pod                     |
+| `bulletSpeed` / `reload`      | 24 / 0.17 s       | player gun                                    |
+| `reactorTime`                 | 10 s              | escape window                                 |
+| `stun`                        | 4 s               | turret silence per reactor hit                |
+| `MAX_DIFFICULTY_AT`           | 100               | planet where the curve reaches full           |
+| `BAND`                        | 10                | planets per difficulty band                   |
+| `TRAINING_PLANETS`            | 5                 | warm-up planets easing toward the curve       |
+| `TRAIL_LIFE`                  | 0.45 s            | how far behind the engine the trail fades     |
+| `TOUR_SECONDS` / `TOUR_SPEED` | 8 s / 10 u/s      | menu backdrop: time per planet / glide speed  |
+| rock `VARIANTS`               | 4                 | painted variants per block type               |
+| `skipDeathAfter`              | 0.7 s             | death pause before thrust / fire skips it     |
+| `NEON_LUMA`                   | 1.4               | perceived brightness of every theme's neon    |
+| `CHUNK` / `MARGIN`            | 24 / 12 rows      | rock streaming slice size / extra rock        |
+| governor                      | 26 ms · 2 s · 3 s | slow threshold · sustain · grace              |
+| `padRefuel`                   | 15 /s             | landing-pad refuel rate                       |
+| `checkpointReach`             | 5                 | how close a switchback counts as passed       |
+| `mineSight` / `mineSpeed`     | 12 / 2.4 u/s      | mine detection range / base homing speed      |
+| `GATE_ON` / `GATE_WARN`       | 55% / 0.4 s       | gate duty cycle / flicker before switching on |
+| `GHOST_DT`                    | 0.1 s             | ghost sample interval                         |
 
 ## 18. Known limits and extension points
 

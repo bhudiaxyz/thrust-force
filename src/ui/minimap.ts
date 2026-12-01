@@ -28,7 +28,7 @@
  *   - Rendered at devicePixelRatio for sharp markers; the bake is scaled with smoothing off.
  *   - Hidden with the HUD before launch.
  *
- * See also: main.ts, world/level.ts (grid, surface), index.html (#minimap); DESIGN.md "12. UI".
+ * See also: main.ts, world/level.ts (grid, surface), index.html (#minimap); CONTRIBUTING.md "12. UI".
  */
 import type { Game } from "../core/game";
 import { isRock, type Level } from "../world/level";

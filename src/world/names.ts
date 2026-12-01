@@ -24,7 +24,7 @@
  *     seeds until a name clears every earlier one; dailyName(seed) clears every hand-picked name.
  *   - scripts/check.ts asserts this for planets 1..200 and the daily name.
  *
- * See also: world/level.ts, core/game.ts (arrival message), main.ts (HUD, pause); DESIGN.md "5".
+ * See also: world/level.ts, core/game.ts (arrival message), main.ts (HUD, pause); CONTRIBUTING.md "5".
  */
 import { rng } from "../core/random";
 

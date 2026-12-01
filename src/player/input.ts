@@ -34,7 +34,7 @@
  *   - Keep KEY_HELP / TOUCH_HELP in step with KEYS, main.ts's command keys and index.html's
  *     #touch buttons.
  *
- * See also: main.ts, core/game.ts (Input), index.html (#joy, #touch); DESIGN.md "11. Input".
+ * See also: main.ts, core/game.ts (Input), index.html (#joy, #touch); CONTRIBUTING.md "11. Input".
  */
 import nipplejs from "nipplejs";
 import type { Input } from "../core/game";

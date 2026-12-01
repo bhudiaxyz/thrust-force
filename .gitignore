@@ -16,39 +16,9 @@ _swim_tmp.mjs
 # Local captures, references, and binary artwork
 shots/
 ref_images/
-*.png
-*.jpg
-*.jpeg
-*.webp
-*.avif
-*.gif
-*.bmp
-*.tif
-*.tiff
-*.svg
-*.ico
-*.mp4
-*.webm
-*.mov
-*.mkv
-*.wav
-*.mp3
-*.glb
-*.gltf
-*.bin
-*.blend
-*.psd
-*.exr
-*.hdr
 *.zip
 *.tar
 *.gz
-
-# Keep only the public README & DESIGN; omit working notes
-*.md
-!README.md
-!DESIGN.md
-!CONTRIBUTING.md
 
 # Local environment and logs
 .env
@@ -65,8 +35,3 @@ pnpm-debug.log*
 test-results/
 playwright-report/
 blob-report/
-
-# ...except the app icons and link-preview card the site ships (public/icons).
-!public/icons/
-!public/icons/*.png
-!public/icons/*.svg

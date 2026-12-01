@@ -33,7 +33,7 @@
  *   - The scheduler uses the audio clock, not timers, for timing, so the beat stays steady even
  *     when frames hitch; it only schedules while the context is running.
  *
- * See also: main.ts (event routing), core/game.ts (GameEvent), core/save.ts (volumes); DESIGN.md "13. Audio".
+ * See also: main.ts (event routing), core/game.ts (GameEvent), core/save.ts (volumes); CONTRIBUTING.md "13. Audio".
  */
 /** One sound per GameEvent (functions below are hoisted). */
 export const sfx = {

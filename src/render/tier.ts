@@ -35,7 +35,7 @@
  *     the GPU actually used. iPadOS (desktop "Macintosh" UA) is detected through maxTouchPoints.
  *   - classifyGpu is asserted against real renderer strings in scripts/check.ts.
  *
- * See also: render/view.ts, main.ts (governor), scripts/check.ts; DESIGN.md "10. Quality tiers".
+ * See also: render/view.ts, main.ts (governor), scripts/check.ts; CONTRIBUTING.md "10. Quality tiers".
  */
 export type Tier = "high" | "mobile-high" | "mid" | "low";
 

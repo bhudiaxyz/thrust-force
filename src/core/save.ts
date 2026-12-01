@@ -31,7 +31,7 @@
  *   - Storage can be unavailable (private mode, quota): every write is try/caught; the game
  *     just doesn't remember.
  *
- * See also: main.ts, ui/menu.ts (planet select, options); DESIGN.md "12. UI".
+ * See also: main.ts, ui/menu.ts (planet select, options); CONTRIBUTING.md "12. UI".
  */
 import type { Assist, Result } from "./game";
 

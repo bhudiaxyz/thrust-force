@@ -13,7 +13,9 @@
  *   4. Grabbing the pod from closer than the rod length doesn't crash and lifts it; carrying it
  *      above exitY completes the planet with a result, waits, and next() loads planet 2.
  *   5. GPU renderer strings (current and ~7-year-old devices) classify into the expected tiers.
- *   6. Block types: all eight appear; topsoil only on the surface; ore / crystal only exposed.
+ *   6. Block types: all eleven appear across planets 1..24, each planet shows at least three
+ *      region types; topsoil only on the surface; ore / crystal only exposed; a colour shift
+ *      per type.
  *   7. Difficulty never eases planet to planet (including mines, gates, lead aim), saturates at
  *      MAX_DIFFICULTY_AT, and planet 1 is roomy.
  *   8. Themes distinct within a cycle and cycling; evenGlow lands on NEON_LUMA.
@@ -35,11 +37,11 @@
  *   - The browser-side counterpart is scripts/smoke.py (menus, desktop, phone, landscape).
  *
  * See also: src/world/level.ts, src/core/game.ts, src/render/tier.ts, src/render/rock.ts,
- * src/core/palette.ts, src/world/names.ts, scripts/smoke.py; DESIGN.md "15. Checks and tooling".
+ * src/core/palette.ts, src/world/names.ts, scripts/smoke.py; CONTRIBUTING.md "15. Checks and tooling".
  */
 import assert from "node:assert/strict";
 import { difficulty, generateLevel, MAX_DIFFICULTY_AT, solidAt, type Difficulty } from "../src/world/level";
-import { evenGlow, NEON_LUMA, PLANET_THEMES, themeFor } from "../src/core/palette";
+import { COLORS, evenGlow, NEON_LUMA, PLANET_THEMES, themeFor } from "../src/core/palette";
 import { dailyName, PLANET_NAMES, planetName, tooSimilar } from "../src/world/names";
 import { Game, rod, type Input } from "../src/core/game";
 import { classifyGpu } from "../src/render/tier";
@@ -169,27 +171,35 @@ for (let n = 1; n <= 100; n++) {
 }
 
 {
-    // Block types: every kind appears on a deep planet, topsoil only on the surface skin,
-    // ore/crystal only on air-facing cells.
-    const lv = generateLevel(6);
+    // Block types: every kind appears across planets 1-24, each planet shows at least three
+    // region types (its own geology), topsoil only on the surface skin, ore/crystal only on
+    // air-facing cells; every type has a colour shift.
     const seen = new Set<number>();
-    for (let y = 0; y < lv.h; y++)
-        for (let x = 0; x < lv.w; x++) {
-            if (!solidAt(lv, x + 0.5, y + 0.5)) continue;
-            const b = blockAt(lv, x, y);
-            seen.add(b);
-            if (b === BLOCK.Topsoil) assert.ok(y >= lv.surface[x] - 1, `topsoil buried at ${x},${y}`);
-            if (b === BLOCK.Ore || b === BLOCK.Crystal) {
-                const exposed = [
-                    [1, 0],
-                    [-1, 0],
-                    [0, 1],
-                    [0, -1],
-                ].some(([dx, dy]) => !solidAt(lv, x + dx + 0.5, y + dy + 0.5));
-                assert.ok(exposed, `ore/crystal hidden inside rock at ${x},${y}`);
+    const placed = new Set<number>([BLOCK.Topsoil, BLOCK.Ore, BLOCK.Crystal, BLOCK.Basalt]);
+    for (let n = 1; n <= 24; n++) {
+        const lv = generateLevel(n);
+        const regions = new Set<number>();
+        for (let y = 0; y < lv.h; y++)
+            for (let x = 0; x < lv.w; x++) {
+                if (!solidAt(lv, x + 0.5, y + 0.5)) continue;
+                const b = blockAt(lv, x, y);
+                seen.add(b);
+                if (!placed.has(b)) regions.add(b);
+                if (b === BLOCK.Topsoil) assert.ok(y >= lv.surface[x] - 1, `planet ${n}: topsoil buried at ${x},${y}`);
+                if (b === BLOCK.Ore || b === BLOCK.Crystal) {
+                    const exposed = [
+                        [1, 0],
+                        [-1, 0],
+                        [0, 1],
+                        [0, -1],
+                    ].some(([dx, dy]) => !solidAt(lv, x + dx + 0.5, y + dy + 0.5));
+                    assert.ok(exposed, `planet ${n}: ore/crystal hidden inside rock at ${x},${y}`);
+                }
             }
-        }
+        assert.ok(regions.size >= 3, `planet ${n}: only ${regions.size} rock region types`);
+    }
     assert.equal(seen.size, Object.keys(BLOCK).length, `missing block types: ${[...seen]}`);
+    assert.equal(COLORS.rock.typeTint.length, Object.keys(BLOCK).length, "a colour shift per block type");
 }
 
 {
@@ -215,6 +225,14 @@ for (let n = 1; n <= 100; n++) {
     }
     assert.deepEqual(difficulty(MAX_DIFFICULTY_AT), difficulty(MAX_DIFFICULTY_AT + 10));
     assert.ok(difficulty(1).minRadius > 4, "planet 1 should be roomy");
+    // Warm-up: planets 1-5 train (light gravity, short wide shaft, slow inaccurate turrets);
+    // planet 6 is back on the normal curve.
+    const w1 = difficulty(1),
+        w6 = difficulty(6);
+    assert.ok(w1.gravity < 0.75 * w6.gravity, "planet 1 gravity should be well below planet 6");
+    assert.ok(w1.turretInterval > 1.4 * w6.turretInterval, "planet 1 turrets should fire far less often");
+    assert.ok(w1.depth < w6.depth - 15, "planet 1 should be a short shaft");
+    assert.ok(Math.abs(w6.gravity - (2.4 + 4.8 * w6.t)) < 1e-9, "planet 6 should be on the normal curve");
 
     // Themes: consecutive planets never share a theme within a full cycle.
     const names = new Set(Array.from({ length: PLANET_THEMES.length }, (_, i) => themeFor(i + 1).name));

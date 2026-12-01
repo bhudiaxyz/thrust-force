@@ -17,7 +17,7 @@
  *   Registered by main.ts in production builds only (never on the Vite dev server). Lives in
  *   public/, so Vite copies it to the site root under the base path (/thrust-force/sw.js).
  *
- * See also: src/main.ts (registerServiceWorker), public/manifest.webmanifest; DESIGN.md
+ * See also: src/main.ts (registerServiceWorker), public/manifest.webmanifest; CONTRIBUTING.md
  * "16. Build and deployment".
  */
 const CACHE = "thrust-force-v1";

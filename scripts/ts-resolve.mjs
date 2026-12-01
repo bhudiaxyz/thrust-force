@@ -16,7 +16,7 @@
  *   `check` script does this for dog-path, trees, rivers, islands and names; check-controls,
  *   check-tiers and check-sky-frame run without it.
  *
- * See also: package.json (`check`); DESIGN.md "17. Checks and tooling".
+ * See also: package.json (`check`); CONTRIBUTING.md "17. Checks and tooling".
  */
 import { registerHooks } from 'node:module';
 registerHooks({

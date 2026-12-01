@@ -1,7 +1,7 @@
 {
     "name": "thrust-force",
     "version": "1.0.0",
-    "description": "Gravity-and-inertia cave shooter: tow the pod, crack the reactor, escape the planet.",
+    "description": "A browser clone of the classic Thrust: tow the pod, crack the reactor, escape the planet.",
     "license": "MIT",
     "private": true,
     "type": "module",

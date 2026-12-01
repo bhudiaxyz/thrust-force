@@ -37,7 +37,7 @@
  *     brightness is NEON_LUMA whatever is written here.
  *   - styles.css keeps the same values as fallbacks so the splash looks right before JS loads.
  *
- * See also: render/view.ts, render/rock.ts, ui/minimap.ts, main.ts, styles.css; DESIGN.md "7.1 Scene and look".
+ * See also: render/view.ts, render/rock.ts, ui/minimap.ts, main.ts, styles.css; CONTRIBUTING.md "7.1 Scene and look".
  */
 
 export type RGB = [number, number, number];
@@ -104,6 +104,7 @@ export const COLORS = {
         ring: [2.8, 2.2, 0.6] as RGB,
         rod: [2.4, 2.0, 0.8] as RGB,
         beam: [0.6, 3.0, 1.2] as RGB,
+        arc: [1.4, 2.2, 3.0] as RGB, // crackling lightning around the pod (electric blue-white)
     },
     fixture: {
         pedestal: 0x506070,
@@ -111,6 +112,11 @@ export const COLORS = {
         turretEye: [3.0, 0.3, 0.2] as RGB,
         fuelBody: 0x30383a,
         fuelBand: [0.4, 3.0, 0.8] as RGB,
+        fuelRim: [0.01, 0.06, 0.02] as RGB, // fuel cell body emissive: a faint green inner glow
+        danger: [2.4, 0.2, 0.12] as RGB, // red glow behind turrets and mines
+        turretRim: [0.14, 0.01, 0.0] as RGB, // turret / mine body emissive: a faint red heat
+        padGuide: [0.5, 3.0, 1.4] as RGB, // landing pad chevrons and corner lights
+        gateArc: [3.0, 0.7, 0.9] as RGB, // crackling bolts along a laser gate
         reactorBody: 0x606a78,
         /** Reactor core = base + pulse * swing (pulse 0..1); critical uses the red pair. */
         reactorCoreBase: [0.4, 0, 0.2] as RGB,
@@ -165,6 +171,24 @@ export const COLORS = {
         crystalGlow: [60, 190, 255] as RGB8,
         /** Tints for Ore / Crystal instances are lerped this far toward white. */
         tintlessLift: 0.7,
+        /**
+         * Per block type colour shift, multiplied into the planet tint, in BLOCK order
+         * (render/rock.ts): Stone, Cobble, Strata, Gravel, Topsoil, Ore, Crystal, Basalt,
+         * Sandstone, Shale, Fossil. Subtle, so regions read as different stone within the theme.
+         */
+        typeTint: [
+            [1, 1, 1],
+            [1.03, 1, 0.96],
+            [1.05, 1.0, 0.93],
+            [0.97, 0.98, 1.0],
+            [1, 1, 1],
+            [1, 1, 1],
+            [1, 1, 1],
+            [0.84, 0.88, 0.98],
+            [1.14, 1.0, 0.82],
+            [0.84, 0.89, 1.04],
+            [1.06, 1.03, 0.94],
+        ] as RGB[],
     },
     minimap: {
         rockLow: [40, 38, 70] as RGB8,

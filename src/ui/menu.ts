@@ -16,7 +16,10 @@
  *   - planetSelectBody(cleared, stars, onPick): a grid of unlocked planets (cleared + 1) with
  *     names and medal stars.
  *   - optionsBody(opts, onChange): sliders, selects and toggles bound to an Options object.
- *   - howtoPages: the three-tip first-run tutorial (main.ts pages through it in a sheet).
+ *   - howtoBody(page, controls): How to play's four pages (HOWTO_PAGES): the rules, the
+ *     controls, "Obstacles & dangers" and "Ship & helpers". The last two are carousels: one
+ *     animated preview (render/preview.ts) at a time, ◀ ▶ to step through; wireCarousels(root)
+ *     hooks them up. main.ts pages through them in a sheet.
  *   - summaryBody(result, best): bonus rows that count up, stars, par time, deaths.
  *   - showIntro(level, themeName): the 2.8 s planet title card with stats and a map preview.
  *
@@ -31,7 +34,7 @@
  *     nothing user-supplied is ever injected as HTML.
  *
  * See also: main.ts (flow), core/save.ts (options, progress), ui/minimap.ts (preview), index.html
- * (#sheet, #intro, .ls-menu), styles.css; DESIGN.md "12. UI".
+ * (#sheet, #intro, .ls-menu), styles.css; CONTRIBUTING.md "12. UI".
  */
 import type { Result } from "../core/game";
 import type { Level } from "../world/level";
@@ -39,6 +42,7 @@ import { Minimap } from "./minimap";
 import { planetName } from "../world/names";
 import type { Options } from "../core/save";
 import { isTouch } from "../player/input";
+import type { PreviewId } from "../render/preview";
 
 let onSheetBack: (() => void) | null = null; // the open sheet's Esc / B action
 let introTimer = 0;
@@ -265,34 +269,142 @@ export function optionsBody(o: Options, onChange: (key: string) => void) {
 
 // ---- How to play ------------------------------------------------------------------------------
 
-export const howtoPages = () => {
-    const k = isTouch
-        ? { aim: "the left stick", thrust: "▲ (or push the stick fully)", fire: "●", shield: "◎" }
-        : { aim: "← → / A D", thrust: "↑ / W", fire: "Space", shield: "↓ / S / Shift" };
-    return [
-        {
-            icon: "▲",
-            title: "Fly with momentum",
-            text: `Rotate with ${k.aim} and thrust with ${k.thrust}. Gravity never lets go, and your ship keeps every bit of speed you give it. Touch down slowly and upright to land; anything else is a crash. Land on glowing green pads to refuel.`,
-        },
-        {
-            icon: "◎",
-            title: "Tow the pod out",
-            text: `Hold ${k.shield} near the pod in the deepest chamber to latch your tractor beam on. It hangs on a rigid rod and outweighs you, so it swings. Fly back up and out through the sky with it to clear the planet. The same button shields you and drains fuel cells.`,
-        },
-        {
-            icon: "✸",
-            title: "Crack the reactor",
-            text: `Shoot turrets with ${k.fire}. Every hit on the reactor silences them for a few seconds; enough hits and it goes critical, leaving ten seconds to escape for a big bonus. Glowing beacons are checkpoints. Medals: pod, reactor, and beating the par time.`,
-        },
-    ];
-};
+/** How to play's four pages, in order: the rules, the controls, the dangers, ship and helpers. */
+export const HOWTO_PAGES = ["How to play", "Controls", "Obstacles & dangers", "Ship & helpers"];
 
-export function howtoBody(page: number) {
-    const p = howtoPages()[page];
-    return `<div class="howto"><div class="howto-icon">${p.icon}</div><h3>${esc(p.title)}</h3><p>${esc(p.text)}</p><p class="howto-dots">${howtoPages()
-        .map((_, i) => (i === page ? "●" : "○"))
-        .join(" ")}</p></div>`;
+interface Slide {
+    id: PreviewId;
+    name: string;
+    meta: string;
+    blurb: string;
+}
+
+/** The dangers, in the order a pilot meets them. */
+const DANGERS: Slide[] = [
+    {
+        id: "turret",
+        name: "Turret",
+        meta: "from planet 1",
+        blurb: "Fires whenever it can see you. One shot destroys it for 750. Every hit on the reactor silences them all for 4 seconds. From planet 31 some lead their shots, so keep changing speed.",
+    },
+    {
+        id: "mine",
+        name: "Homing mine",
+        meta: "from planet 11",
+        blurb: "Waits until you come into sight within 12 units, then hunts you. Touching one is fatal unless your shield is up, which destroys it for 200. Shoot it from a distance.",
+    },
+    {
+        id: "gate",
+        name: "Laser gate",
+        meta: "from planet 21",
+        blurb: "Switches on and off across a tunnel and flickers just before it comes on. The beam destroys your ship or the towed pod, and shields don't help. Time your pass.",
+    },
+    {
+        id: "reactor",
+        name: "Reactor",
+        meta: "in the deepest chamber",
+        blurb: "Each hit costs it a point and stuns the turrets. At zero it goes critical: you have 10 seconds to leave the planet, for a big bonus. Don't fly into it.",
+    },
+];
+
+/** You and the things that help you. */
+const HELPERS: Slide[] = [
+    {
+        id: "ship",
+        name: "Your ship",
+        meta: "thrust · fire · shield",
+        blurb: "Rotate, thrust and fight gravity; it keeps every bit of speed you give it. Thrust and the shield both burn fuel, and the shield doubles as your tractor beam.",
+    },
+    {
+        id: "pod",
+        name: "The pod",
+        meta: "your goal",
+        blurb: "Rests on a pedestal in the deepest chamber. Hold shield near it to latch on. It hangs on a rigid rod and outweighs you, so it swings. Tow it out through the sky.",
+    },
+    {
+        id: "fuel",
+        name: "Fuel cell",
+        meta: "35 fuel each",
+        blurb: "Hover just above one and hold shield: the beam drains it into your tank and pays 300. Shooting it destroys it, fuel and all.",
+    },
+    {
+        id: "pad",
+        name: "Landing pad",
+        meta: "refuels",
+        blurb: "Touch down gently on a green pad and rest there to refuel at 15 a second.",
+    },
+    {
+        id: "beacon",
+        name: "Checkpoint",
+        meta: "at each switchback",
+        blurb: "Fly past a beacon and it lights up. Lose a ship and you start again there, with at least 40 fuel.",
+    },
+];
+
+const SETS: Record<string, Slide[]> = { dangers: DANGERS, helpers: HELPERS };
+
+/** One carousel: an animated preview (render/preview.ts) with ◀ ▶ to step through a set. */
+function carousel(set: string, note: string) {
+    const label = set === "helpers" ? "item" : "danger";
+    return `<div class="cr-card" data-set="${set}">
+  <canvas data-preview="${SETS[set][0].id}" width="192" height="192" aria-hidden="true"></canvas>
+  <div class="cr-row">
+    <button type="button" class="cr-nav" data-step="-1" aria-label="Previous ${label}">◀</button>
+    <span class="cr-count"></span>
+    <button type="button" class="cr-nav" data-step="1" aria-label="Next ${label}">▶</button>
+  </div>
+  <div class="cr-text" aria-live="polite"><b></b><span class="cr-meta"></span><p></p></div>
+</div>
+<p class="cr-note">${esc(note)}</p>`;
+}
+
+/**
+ * How to play page `page` (0..3). `controls` is the device's bindings rows (main.ts renders
+ * HELP). Call wireCarousels(root) after inserting it.
+ */
+export function howtoBody(page: number, controls: string) {
+    const k = isTouch
+        ? { aim: "the stick", thrust: "▲ (or push the stick fully)", fire: "●", shield: "◎" }
+        : { aim: "← → / A D", thrust: "↑ / W", fire: "Space", shield: "↓ / S / Shift" };
+    const pages = [
+        `<ol class="howto-rules">
+  <li><b>Fly with momentum.</b> Rotate with ${esc(k.aim)} and thrust with ${esc(k.thrust)}. Gravity never lets go, and your ship keeps every bit of speed.</li>
+  <li><b>Land gently.</b> Touch down slowly and upright to land; anything else is a crash.</li>
+  <li><b>Tow the pod out.</b> Hold ${esc(k.shield)} near the pod in the deepest chamber to latch on, then fly it out through the sky to clear the planet.</li>
+  <li><b>Mind your fuel.</b> Thrust and shield burn it. Refuel on green pads or by holding ${esc(k.shield)} over fuel cells.</li>
+  <li><b>Crack the reactor</b> with ${esc(k.fire)} for a big bonus, then escape within 10 seconds.</li>
+  <li><b>Earn three medals:</b> the pod, the reactor and beating par time. Planets 1 to 5 are a warm-up with light gravity and slow turrets.</li>
+</ol>`,
+        `<div class="bindings">${controls}</div>`,
+        carousel(
+            "dangers",
+            "Rock is the commonest danger: any touch except a gentle upright landing is a crash. From planet 20, the last planet of every ten reverses gravity, so you land upside down on ceilings."
+        ),
+        carousel("helpers", "An extra ship comes every 10,000 points."),
+    ];
+    return `<div class="howto"><p class="ht-step">${page + 1} / ${pages.length} · ${esc(HOWTO_PAGES[page])}</p>${pages[page]}</div>`;
+}
+
+export function wireCarousels(root: HTMLElement) {
+    for (const card of root.querySelectorAll<HTMLElement>(".cr-card")) {
+        const slides = SETS[card.dataset.set!];
+        let i = 0;
+        const show = () => {
+            const c = slides[i];
+            card.querySelector("canvas")!.dataset.preview = c.id;
+            card.querySelector(".cr-text b")!.textContent = c.name;
+            card.querySelector(".cr-meta")!.textContent = c.meta;
+            card.querySelector(".cr-text p")!.textContent = c.blurb;
+            card.querySelector(".cr-count")!.textContent = `${i + 1} / ${slides.length}`;
+        };
+        card.querySelectorAll<HTMLButtonElement>(".cr-nav").forEach((b) =>
+            b.addEventListener("click", () => {
+                i = (i + Number(b.dataset.step) + slides.length) % slides.length;
+                show();
+            })
+        );
+        show();
+    }
 }
 
 // ---- Planet summary ---------------------------------------------------------------------------

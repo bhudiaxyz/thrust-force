@@ -11,7 +11,10 @@
  * Operations
  *   - difficulty(n): every knob in BANDs of 10 planets up to MAX_DIFFICULTY_AT (100), then held.
  *     Within a band difficulty creeps up only 20% of a band step; each new band is a clear step
- *     up, and band 1 (planets 1-10) stays near the easiest settings to teach the controls. Knobs:
+ *     up, and band 1 (planets 1-10) stays near the easiest settings to teach the controls. A
+ *     warm-up ramp eases planets 1..TRAINING_PLANETS (5) further: planet 1 uses the TRAINING
+ *     values (light gravity, a short wide shaft, slow inaccurate turrets, a weak reactor),
+ *     blending to the normal curve by planet 6. Knobs:
  *     gravity, depth, switchbacks, tunnel radius / pinch / wobble, pockets, branches, loops,
  *     caverns, turrets (count, rate, range, bullet speed, aim, fraction that lead), fuel, reactor
  *     HP; plus mechanics introduced band by band: mines from 11, laser gates from 21, leading
@@ -35,7 +38,7 @@
  *     fresh generateLevel. WALL columns each side are never carved.
  *
  * See also: core/game.ts, world/names.ts, core/random.ts, render/view.ts, scripts/check.ts;
- * DESIGN.md "4. Coordinate system and the grid", "5. Level generation and difficulty".
+ * CONTRIBUTING.md "4. Coordinate system and the grid", "5. Level generation and difficulty".
  */
 import { dailyName, planetName } from "./names";
 import { rng } from "../core/random";
@@ -67,12 +70,32 @@ export interface Gate {
     period: number; // seconds per on/off cycle
     phase: number; // 0..1 offset into the cycle
 }
-/** Fraction of each gate cycle the beam is on, and the warning flicker before it switches on. */
+/** Planet where difficulty reaches full and holds. */
 export const MAX_DIFFICULTY_AT = 100;
 /** Planets per difficulty band: difficulty steps up at the start of each band. */
 export const BAND = 10;
+/** Warm-up planets: 1..TRAINING_PLANETS blend from the TRAINING values toward the normal curve. */
+export const TRAINING_PLANETS = 5;
+/**
+ * Training ramp: planet 1's values for the knobs that make flying hard. Planets 1..5 blend from
+ * these to the normal curve (reached on planet 6), so new pilots get light gravity, a short wide
+ * shaft and slow, inaccurate turrets; planet 6 onwards is unaffected.
+ */
+const TRAINING = {
+    gravity: 1.6,
+    depth: 56,
+    radius: 6.2,
+    minRadius: 4.8,
+    wobble: 0.3,
+    turretInterval: 7,
+    turretRange: 14,
+    bulletSpeed: 4.5,
+    aimSpread: 0.6,
+    reactorHp: 5,
+};
 /** Columns on each side never carved, so the playfield is walled up into the sky. */
 export const WALL = 3;
+/** Fraction of each gate cycle the beam is on, and the warning flicker before it switches on. */
 export const GATE_ON = 0.55,
     GATE_WARN = 0.4;
 /** Is a gate's beam on at time t (seconds since the planet loaded)? */
@@ -153,25 +176,29 @@ export function difficulty(n: number): Difficulty {
     const t = (band + WITHIN * within) / (bands - 1 + WITHIN);
     const L = (a: number, b: number) => a + (b - a) * t;
     const R = (a: number, b: number) => Math.round(L(a, b));
+    // Training ramp: ease = 1 on planet 1, falling by 1/5 a planet to 0 on planet 6, blending each
+    // training knob from its TRAINING value to the curve. Harder at every step, never easier.
+    const ease = Math.max(0, 1 - k / TRAINING_PLANETS);
+    const T = (k: keyof typeof TRAINING, a: number, b: number) => L(a, b) + (TRAINING[k] - L(a, b)) * ease;
     return {
         t,
-        gravity: L(2.4, 7.2),
-        depth: R(80, 250),
+        gravity: T("gravity", 2.4, 7.2),
+        depth: Math.round(T("depth", 80, 250)),
         turns: R(2, 9),
-        radius: L(5.4, 3.5),
-        minRadius: L(4.2, 3.0),
-        wobble: L(0.6, 1.6),
+        radius: T("radius", 5.4, 3.5),
+        minRadius: T("minRadius", 4.2, 3.0),
+        wobble: T("wobble", 0.6, 1.6),
         pocket: L(0.3, 0.7),
         branches: R(0, 5),
         loops: R(0, 2),
         caverns: R(0, 3),
         turrets: R(2, 22),
         fuelCells: R(3, 7),
-        reactorHp: R(8, 30),
-        turretInterval: L(4.5, 1.1),
-        turretRange: L(20, 32),
-        bulletSpeed: L(7, 15),
-        aimSpread: L(0.4, 0.08),
+        reactorHp: Math.round(T("reactorHp", 8, 30)),
+        turretInterval: T("turretInterval", 4.5, 1.1),
+        turretRange: T("turretRange", 20, 32),
+        bulletSpeed: T("bulletSpeed", 7, 15),
+        aimSpread: T("aimSpread", 0.4, 0.08),
         // New mechanics arrive at the start of bands 2, 3 and 4, so each is learned on its own.
         mines: n <= BAND ? 0 : R(2, 10),
         gates: n <= 2 * BAND ? 0 : R(1, 6),

@@ -20,7 +20,7 @@
  *     shows up as jank on phones; the cache makes a steady HUD free.
  *   - #hud is pointer-events: none, so it never intercepts touches meant for the game.
  *
- * See also: main.ts, core/game.ts, index.html (#hud), styles.css; DESIGN.md "12. UI".
+ * See also: main.ts, core/game.ts, index.html (#hud), styles.css; CONTRIBUTING.md "12. UI".
  */
 import { CFG, type Game } from "../core/game";
 

@@ -19,7 +19,7 @@
  *   - Both are best-effort: unsupported browsers (iPhone Safari has no element full screen; older
  *     ones lack wake locks) and refusals are silently ignored.
  *
- * See also: main.ts, player/input.ts (isTouch); DESIGN.md "12. UI, menus and progress".
+ * See also: main.ts, player/input.ts (isTouch); CONTRIBUTING.md "12. UI, menus and progress".
  */
 import { isTouch } from "./input";
 
