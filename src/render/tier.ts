@@ -49,7 +49,7 @@ export interface TierSettings {
     shadowMap: number;
     /** Pixel relief on rock tiles (bump map from the albedo atlas). */
     bump: boolean;
-    /** Heat shimmer behind the engine (a full-screen distortion pass while thrusting). */
+    /** Heat shimmer behind the engine (a full-screen distortion pass while thrusting; high only). */
     shimmer: boolean;
     /** Floating dust motes inside the planet. */
     dust: number;

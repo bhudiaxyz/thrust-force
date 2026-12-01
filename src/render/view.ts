@@ -22,7 +22,8 @@
  *     budget is spent (always at least one). sync() calls it with the tier's buildMs, so a new
  *     planet streams in over a few frames instead of freezing one; boot calls it with Infinity.
  *   - warmup(): compiles every shader, including objects that start hidden (flame, shield,
- *     rings, rod, beam, debris), so the first thrust or explosion doesn't hitch.
+ *     rings, rod, beam, debris), one of every fixture model (mines and gates first appear on
+ *     later planets) and the shimmer pass, so nothing hitches mid-game.
  *   - Per planet it also builds landing pads (glow while refuelling), checkpoint beacons (light
  *     up once passed), mines (spiked, eye and red halo pulse faster when hunting) and laser gates
  *     (emitters + beam, flickering just before switching on); setGhost(pose) shows the best-run
@@ -30,7 +31,12 @@
  *     pod's lightning is advanced each frame (podCrackle), the gate bolts and pad guides animate
  *     themselves.
  *   - sync(game, dt): pumps chunks, poses everything from game state, moves the chase camera
- *     and the shadow-casting sun, updates the effects (fx.ts), then renders.
+ *     and the shadow-casting sun, updates the effects (fx.ts), then renders. Also: the tractor
+ *     beam's cone and motes, the straining tow rod with its pulse (updateRod), turret eyes
+ *     flaring through the wind-up, the shield ring blinking during respawn protection, the pull-
+ *     back near an unlatched pod (POD_ZOOM), a critical reactor's lightning and its red-bleeding
+ *     neon edges, and the heat-shimmer pass (high tier) around the engine.
+ *   - scorch(x, y) → Effects.scorch; project(x, y, out): world → screen for the HUD markers.
  *   - burst() / explode(): delegate to Effects (sparks; layered voxel explosions).
  *   - degrade(): one step down in cost (DPR → shadows → bloom); returns false when nothing is
  *     left. Called by main.ts's frame-time governor.
@@ -282,10 +288,7 @@ export class View {
         const rodGeo = new THREE.BufferGeometry();
         rodGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array((ROD_N + 1) * 3), 3));
         rodGeo.setAttribute("color", new THREE.BufferAttribute(new Float32Array((ROD_N + 1) * 3), 3));
-        this.rodLine = new THREE.Line(
-            rodGeo,
-            new THREE.LineBasicMaterial({ vertexColors: true, toneMapped: false })
-        );
+        this.rodLine = new THREE.Line(rodGeo, new THREE.LineBasicMaterial({ vertexColors: true, toneMapped: false }));
         this.beamLine = new THREE.Line(line(), lineMat(C.pod.beam));
         // Beam cone: open, apex at the ship, unit length along +y (scaled to reach the target).
         const coneGeo = new THREE.CylinderGeometry(0.12, 0.85, 1, 18, 1, true);

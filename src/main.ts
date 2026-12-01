@@ -37,7 +37,9 @@
  *   - watchContext(): lost WebGL context → reload once; a second loss within a minute → message.
  *   - Phones: startRun keeps the screen awake and enters full screen (player/device.ts); showMenu
  *     releases the wake lock; returning to a hidden tab mid-run re-takes it.
- *   - Feedback: shieldHit → red edge flash (flashEdge); land → camera dip; menu highlight moves →
+ *   - Ghosts: campaign planets and the daily planet ("d<yyyymmdd>") each keep the fastest run.
+ *     The summary shows a campaign planet's best time ("New record" when beaten).
+ *   - Feedback: shieldHit → red edge flash (flashEdge); hit → scorch mark; land → camera dip; menu highlight moves →
  *     uiMove tick, presses → uiSelect chirp (the first press anywhere unlocks audio).
  *   - registerServiceWorker(): production builds register public/sw.js for install / offline play.
  *

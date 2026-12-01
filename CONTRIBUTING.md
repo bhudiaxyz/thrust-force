@@ -227,6 +227,7 @@ These share one button. While `shielding`: an unattached pod within 5.5 latches 
 
 - The player fires from the nose at ship velocity + 24 u/s, with 0.17 s reload and 1.4 s life.
 - A turret fires when its cooldown expires, the ship is within `turretRange`, it's in the turret's hemisphere (floor turrets don't shoot down, ceiling turrets don't shoot up) and `lineOfSight` is clear. It aims at the ship ± `aimSpread`, at `bulletSpeed`, every `turretInterval` × a random 0.7–1.3.
+- **Wind-up**: when a turret's cooldown runs out and it can see the ship, it first **arms** (`armed`): its eye flares and its red glow swells for `CFG.windup` (0.6 s), and only then fires, if it still sees the ship. So no shot comes without warning.
 - **Stun**: every reactor hit silences all turrets for 4 s. Chipping at the reactor buys breathing room.
 
 ### 6.7 Reactor
@@ -237,17 +238,19 @@ A player bullet within 1.8 of the core costs 1 HP, pays 50 and stuns the turrets
 
 The hull is six local points (nose, two nose-side midpoints, two rear corners, rear centre), rotated by `hull()`. Landing is **gravity-relative**: with `down = sign(gravity)` and `upright = 0` (or π when reversed), a hull point in rock is a **landing** when speed < 5, `|a − upright| < 0.45` rad and `vy·down ≤ 0.5` with none of the three front points touching (the ship is nudged clear along `down`, `vy` zeroed, `vx` damped, angle eased upright), and otherwise a **crash**. So on a reversed planet you land upside down on ceilings. Other deaths: touching a live turret (< 1.3) or the reactor (< 2.4), an unshielded bullet hit (< 1), or an attached pod in rock (8 points on a 0.55 circle). Player bullets hit rock, then turrets (750), fuel cells (150), then the reactor.
 
+**Landing readout**: each step sets `ground` (rock 0–4 units below the rear in gravity's direction, else −1) and `landOk` (speed < 5 and within 0.45 rad of upright), so the HUD can say "LANDING OK", "TOO FAST" or "LEVEL OUT" before touchdown.
+
 Bullets are updated **in place**: survivors are compacted to the front of the array, rather than `filter()` allocating a new array 120 times a second.
 
 ### 6.9 Exiting and scoring
 
-Above `exitY` with the pod and/or a critical reactor, the planet completes: the pod is worth `4000 + 500n`, a destroyed planet `3000 + 500n`, and finishing under **par** adds `50` per second saved; all can be earned together. The `Result` records the bonuses, time, par, deaths and **stars** (one each for the pod, the reactor and beating par). With neither, a soft ceiling stops the ship and "Recover the pod first" shows. An extra ship comes every 10,000 points. Respawn is at the **last checkpoint passed** (else the entrance), a carried pod returns to its pedestal and fuel refills to at least 40. `stats` totals the run (planets, pods, reactors, turrets, mines, deaths, flight time) for the game-over card.
+Above `exitY` with the pod and/or a critical reactor, the planet completes: the pod is worth `4000 + 500n`, a destroyed planet `3000 + 500n`, and finishing under **par** adds `50` per second saved; all can be earned together. The `Result` records the bonuses, time, par, deaths and **stars** (one each for the pod, the reactor and beating par). With neither, a soft ceiling stops the ship and "Recover the pod first" shows. An extra ship comes every 10,000 points. Respawn is at the **last checkpoint passed** (else the entrance), a carried pod returns to its pedestal and fuel refills to at least 40. **Respawn protection** (`guard`, `CFG.spawnGuard` 1.5 s, from every respawn and planet start): enemy shots, mines and laser gates can't hurt the ship; rock, turret bodies and the reactor still can. The shield ring blinks while it lasts. `stats` totals the run (planets, pods, reactors, turrets, mines, deaths, flight time) for the game-over card.
 
 ### 6.10 Checkpoints, pads and threats
 
 - **Checkpoints**: passing within 5 units of a switchback below the current one makes it the respawn point (`checkpoint` event, beacon lights up).
 - **Landing pads**: a ship _resting_ on a pad (slow, within a hull height of its surface, normal gravity) refuels at 15/s. Resting rather than touching, because a landed ship only touches rock every few steps (it's nudged clear, then gravity pulls it back), so contact alone would refuel in stutters; a check covers this.
-- **Mines** rest at home. Within 12 units with line of sight they home in at `2.4·(1 + t)` u/s, otherwise drift home at 1 u/s, never moving into rock. Contact explodes them: fatal unless shielded (shielding destroys it for 200). Bullets destroy them too.
+- **Mines** rest at home. Within 12 units with line of sight they home in at `2.4·(1 + t)` u/s, otherwise drift home at 1 u/s, never moving into rock. Contact explodes them: fatal unless shielded or protected after a respawn (shielding destroys it for 200). Bullets destroy them too.
 - **Laser gates**: `gateOn(g, time)` is true for 55% of each cycle. An active beam destroys the ship or towed pod crossing it; shields don't help. They flicker for 0.4 s before switching on (`gateIn`).
 - **Leading turrets** aim at `ship + velocity · (distance / bulletSpeed)`.
 - **Assists** (`game.assist`, from Options): auto-level (above), a shield that costs no fuel, and a 75% game speed applied by main.ts to `dt`.
@@ -261,6 +264,7 @@ Above `exitY` with the pod and/or a critical reactor, the planet completes: the 
 - **What glows**: ACES Filmic tone mapping. "Neon" materials use `toneMapped: false` with HDR colours (channels above 1), so they cross the bloom threshold (0.82) while lit surfaces mostly don't. That one rule decides what glows.
 - **Depth**: rock voxels and the back wall darken with depth (`depthFade`, to about 55% at the planet's floor), so a deep planet's bottom feels deep. The back wall is also desaturated (HSL −0.35) so strongly tinted themes such as Sulphur don't haze the tunnels. A faint horizon band of the planet's neon sits far back behind the surface line.
 - **Landing dip**: `landed(strength)` gives the camera a short downward dip on a clean landing.
+- **Pod zoom**: within `POD_NEAR` (14) of an unlatched pod the camera eases back to `POD_ZOOM` (1.25×) its distance, so lining up the beam is easier.
 - **Stars**: three `STAR_LAYERS` at very different depths: near (z −6…−16, 15% of stars), mid (−40…−80, 30%) and far (−160…−320, 55%). Under the perspective camera a layer at depth `d` moves at `CAM_Z / (CAM_Z + d)` of the playfield's speed (about 75%, 35% and 12%), which gives a strong parallax. Each layer spreads in proportion to the view size at its depth, and far stars are drawn larger to offset perspective shrinking.
 
 ### 7.2 Level meshes and streaming
@@ -300,7 +304,7 @@ Eleven block types, each painted as **four variants** of a 16 × 16 pixel-art ti
 
 ### 7.4 Per-frame posing (`sync`)
 
-Every model is built by `render/models.ts`, shared with How to play's previews (§12.1); each call makes fresh geometry and materials. Ship (extruded arrowhead, neon `EdgesGeometry` outline, canopy, flickering flame cone, spinning shield ring), pod (metal orb, amber torus, **crackling lightning**) with the **tow rod** and **tractor beam** as two-vertex `Line`s, turret barrels tracking the ship (±1.3 rad), fuel-cell fill, reactor core (gentle pulse; dim while stunned; red strobe when critical; gone at 0), and bullets (a `Points` layer refilled in place). Per planet it also draws **landing pads** (green slabs that pulse while refuelling), **checkpoint beacons** (spinning crystals that light up once passed), **mines** (spiked dark spheres whose red eye pulses faster when hunting) and **laser gates** (two emitters and a red beam, flickering just before it switches on).
+Every model is built by `render/models.ts`, shared with How to play's previews (§12.1); each call makes fresh geometry and materials. Ship (extruded arrowhead, neon `EdgesGeometry` outline, canopy, flickering flame cone, spinning shield ring), pod (metal orb, amber torus, **crackling lightning**) with the **tow rod** (12 segments with vertex colours: brighter as the pod and ship move apart, with a pulse running along it) and the **tractor beam** (a core line, a soft additive cone from the ship to the cell it drains, and green motes streaming up it), turret barrels tracking the ship (±1.3 rad), fuel-cell fill, reactor core (gentle pulse; dim while stunned; red strobe when critical; gone at 0; while critical, lightning leaps off the core and the planet's neon edges bleed toward `criticalEdge` red as the countdown runs out), turret eyes flaring during the wind-up, the shield ring blinking during respawn protection, and bullets (a `Points` layer refilled in place). Per planet it also draws **landing pads** (green slabs that pulse while refuelling), **checkpoint beacons** (spinning crystals that light up once passed), **mines** (spiked dark spheres whose red eye pulses faster when hunting) and **laser gates** (two emitters and a red beam, flickering just before it switches on).
 
 Fixture effects (all in `models.ts`):
 
@@ -313,7 +317,8 @@ Fixture effects (all in `models.ts`):
 ### 7.5 Post-processing and shadows
 
 - `EffectComposer` renders into a **`HalfFloat` render target with MSAA samples** from the tier (4 / 2 / 2 / 0). The canvas itself has no MSAA: with post-processing the canvas buffer is only a copy target, so its MSAA would cost memory and fill without anti-aliasing anything. HalfFloat keeps HDR neon above 1 for bloom.
-- Passes: `RenderPass` → `UnrealBloomPass` (strength 0.75, radius 0.38, threshold 0.82; off on low) → `OutputPass` (tone mapping, sRGB).
+- Passes: `RenderPass` → `UnrealBloomPass` (strength 0.75, radius 0.38, threshold 0.82; off on low) → heat shimmer (high tier, `shimmer`) → `OutputPass` (tone mapping, sRGB).
+- **Heat shimmer**: a `ShaderPass` that ripples the image within ~1.3 units of the engine (projected to the screen each frame), easing in while thrusting. It's disabled whenever its strength is near zero, so it costs nothing at rest; `warmup()` enables it once to compile it.
 - **Shadows** (high and mobile-high): the sun casts a PCF shadow map (`radius 3` blur; r185 deprecates `PCFSoftShadowMap`) of 4096² or 1024², with a ±32-unit frustum that follows the ship. Rock casts and receives, the back wall receives, and the ship, pod, turrets and reactor cast. The ship and pod throw shadows onto the tunnel's back wall.
 
 ## 8. Effects (`fx/effects.ts`)
@@ -331,6 +336,8 @@ Fixture effects (all in `models.ts`):
     With `nearRock` (a blast against a wall), about 30% of the cubes take the planet's rock colour (`setRockColour`), tying explosions to the landscape.
 
 - **Engine trails**: `trail(i, x, y, on, hot, dt)` draws two glowing triangle strips (0 = ship tail, starting just past the rear wing tips; 1 = towed pod) in the planet's neon, brighter while thrusting. Each point lives `TRAIL_LIFE` (0.45 s), so the tail tapers and fades a short way behind at any speed or frame rate; as the oldest points die they shed drifting neon sparks (60% each, while the trail is warm), so the tail breaks up instead of ending like a ribbon. A jump of more than 4 units (a respawn) restarts them.
+- **Scorch marks**: `scorch(x, y)` (on every `hit` event) puts a glow on the voxel's front face where a shot struck rock, cooling amber → red → gone over 1.4 s; a round-robin pool of 32.
+- `mote(x, y, vx, vy, rgb, life)` emits one spark at an exact velocity (the tractor beam's stream); `burst()` returns the slot it used, so `exhaust()` and `mote()` set the right spark's velocity even when the pool is full.
 - **Cave dust** (high tiers): motes drifting in a 60 × 44 box that wraps around the camera, shown only inside the planet.
 - **Dust clumps** (every tier: 40 / 28 / 20 / 12 clumps by tier, `clumps`): small clusters of `CLUMP_N` (8) faint motes within `CLUMP_R` (0.7) that drift as one in the same wrapped box, swirl slowly and breathe. Each clump takes one colour source for the planet (its neon, its rock, ore amber `clumpOre` or crystal cyan `clumpCrystal`), scaled by `CLUMP_DIM` (0.5) so they stay faint; `setNeon` / `setRockColour` recolour them on a new planet. They're depth-tested, so rock hides them and they only show in open cave.
 - `hiddenObjects()` and `setDebrisWarm()` let `View.warmup()` compile these shaders before play (§10.3). `dotTexture()` and `pointsLayer()` are shared with `View` for bullets and stars.
@@ -368,7 +375,7 @@ The tier is a guess; the governor corrects it on the device. While playing, it k
 
 ### 10.3 Stutter and freeze avoidance
 
-- **Shader warm-up**: `View.warmup()` makes every normally-hidden object visible (flame, shield, rod, beam, ghost, shockwave rings, one debris instance), runs `renderer.compileAsync` plus one composer render (post-processing programs and targets), then restores visibility. Without it, the first thrust, shield or explosion would stall on a shader compile mid-game.
+- **Shader warm-up**: `View.warmup()` makes every normally-hidden object visible (flame, shield, rod, beam and cone, ghost, shockwave rings, one debris instance), adds one of every fixture model (so mines, gates and a critical reactor's lightning, which first appear on later planets, are compiled at boot), enables the shimmer pass, runs `renderer.compileAsync` plus one composer render (post-processing programs and targets), then restores visibility. Without it, the first thrust, shield or explosion would stall on a shader compile mid-game.
 - **Streamed rock** (§7.2): planet changes cost a few milliseconds per frame instead of one long freeze.
 - **Shared materials** across planets: no recompiles on a new planet.
 - **No per-frame allocation** in `View`, `Effects` or the bullet update, which keeps the garbage collector quiet.
@@ -399,9 +406,11 @@ Plain DOM over the canvas, styled by `styles.css` from palette-driven CSS variab
     - **Planet select**: a grid of planets 1 to cleared + 1, each with its name and medal stars.
     - **Options**: music and effects volume, Quality (tier override, applies on reload), colour-blind minimap, best-run ghost, stick thrust point, left-handed layout (touch), hints, and the three assists. Changes apply live and persist.
     - **How to play**: four pages, stepped with Back / Next / Let's fly: **How to play** (the rules, worded for the device), **Controls** (the device's bindings, the same rows as the pause card), **Obstacles & dangers** (turret, homing mine, laser gate, reactor) and **Ship & helpers** (your ship, the pod, fuel cell, landing pad, checkpoint). The last two are carousels: one animated 3D preview at a time (`render/preview.ts`: the game's own models on a slow turntable, posed as in play: flame and shield, barrel sweep, eye pulse, gate cycle, core pulse, crackle), with ◀ n / N ▶ beneath it, a name, when it appears and what it does. One small WebGL renderer draws whichever canvas is visible; it's freed on every page change and when the sheet closes, and without a spare context the canvas just stays blank.
-    - **Planet summary**: stars, bonus rows counting up (pod, planet destroyed, time vs par), total, "new best", ships lost; Next planet / Main menu (daily: Main menu).
+    - **Planet summary**: stars, bonus rows counting up (pod, planet destroyed, time vs par), total, "new best", ships lost, and (campaign) the planet's best time or "New record"; Next planet / Main menu (daily: Main menu).
 - **Planet intro card** (`#intro`): on each planet load, a 3.2 s card under the HUD with the planet number and name, theme, gravity (and "reversed!"), turrets, mines, gates, par, and a pixel map preview (`Minimap.preview`).
 - **HUD** (`ui/hud.ts`): score, "Planet n: Name", ships, fuel bar (blinks red under 20), reactor HP bar, critical countdown, a fading message line. It's `pointer-events: none`.
+- **Landing readout** (`#h-land`, under the ship): within 3 units of the ground and heading for it, "LANDING OK" in green, or "TOO FAST" / "LEVEL OUT" in red (from `game.ground` / `landOk`).
+- **Edge markers**: arrows at the screen edge (an inset box) pointing to the pod until it's latched and, under 60% fuel, the nearest fuel cell and pad, each with a small tag; shown only while the target is off screen. `View.project()` maps world points to the screen. Both go through the HUD's change cache.
 - **Screen-edge glow** (`#vignette`, pure CSS over the canvas): a slow red pulse under 20 fuel (`low-fuel`), a fast amber pulse during the reactor countdown (`critical`), and a brief red flash when a shot hits the shield (`flash`).
 - **Minimap** (`ui/minimap.ts`, bottom right): the planet baked once per level into a 1 px-per-cell canvas and blitted with nearest scaling. Markers: pads, checkpoints (dim / lit), gate lines, mines, the ghost, fuel, live turrets, reactor (red strobe when critical), pod, ship with heading tick, and a box for the camera view; a colour-blind-safe marker set via Options. Redrawn at 15 Hz. It collapses to a map icon only when the screen can't spare the room (open needs about 600 × 504 CSS px), so phones start iconified and tablets and desktops start open, until the player toggles it (N / tap).
 - **Pause and game over** (`#pause`): Resume (Esc), Restart planet (R), Sound (M), Main menu (Q), with the device's bindings and a short how-to. As the **game-over** card (`data-kind="over"`) it adds the run's stats (planets, pods, reactors, turrets, mines, flight time), **Fly again** (same planet, fresh lives) and **Share result** (`navigator.share`, else copied to the clipboard).
@@ -415,9 +424,9 @@ Plain DOM over the canvas, styled by `styles.css` from palette-driven CSS variab
 ### 12.2 Progress, medals, daily planet and ghosts (`core/save.ts`)
 
 - **One save** (`localStorage['tf-save']`, JSON; under Node, with no `window`, `load()` returns defaults): planets cleared, best stars per planet, best score, daily bests by date, whether How to play has been seen, and all options. Loading merges field by field over defaults, so new options never break an old save; every write is try/caught (private mode, quota).
-- **Medals**: `recordResult()` keeps the best star count per planet and raises `cleared`; Planet select and Continue read them.
+- **Medals and best times**: `recordResult()` keeps the best star count and the fastest time (`bestTime`) per planet and raises `cleared`; Planet select and Continue read them.
 - **Daily planet**: `todaySeed()` (yyyymmdd) seeds the layout; its difficulty is planet `15 + seed % 40` (bands 2–6). Everyone gets the same planet that day; the day's best score is kept.
-- **Ghosts**: while a campaign planet is played, main.ts samples the ship (x, y, wrapped angle) every 0.1 s of planet time. On completion, if it beat the stored run, `saveGhost()` stores it (`tf-ghost-<n>`, base64 Int16 triples, about 5 kB for 90 s). On the next attempt `ghostPose()` interpolates the stored run at the current planet time (the angle the short way round, so it never spins across ±180°), shown as a translucent ship and a minimap dot.
+- **Ghosts**: while a planet is played (campaign or daily), main.ts samples the ship (x, y, wrapped angle) every 0.1 s of planet time. On completion, if it beat the stored run, `saveGhost()` stores it (`tf-ghost-<n>`, or `tf-ghost-d<yyyymmdd>` for the daily planet; base64 Int16 triples, about 5 kB for 90 s). On the next attempt `ghostPose()` interpolates the stored run at the current planet time (the angle the short way round, so it never spins across ±180°), shown as a translucent ship and a minimap dot.
 
 ## 13. Audio and music (`fx/audio.ts`)
 
@@ -462,6 +471,7 @@ Then options are applied and the main menu shows. Any error lands in the splash 
     9. The 100 hand-picked names are unique; planets 1–200 are all distinct (`tooSimilar`); the daily name avoids every hand-picked one; every name is one capitalised word, and generated names are stable.
     10. Passing a checkpoint makes it the respawn point; resting on a pad refuels; mines start on planet 11 and gates on 21; no leading turrets before 31; reversed gravity on 20 and never in band 1; band 1 stays gentle and band 2 is a clear step up; an upside-down slow ceiling touchdown lands on a reversed planet; a daily seed changes the layout deterministically.
     11. The ghost turns the short way across ±180°; thrust skips the death pause only after the first 0.7 s; a shot absorbed by the shield emits `shieldHit` and isn't fatal.
+    12. Respawn protection stops a shot and then lapses; a turret that sees the ship arms, holds its fire through the wind-up and then fires; the landing readout (`ground`, `landOk`) for an upright and a tilted approach; best times (first clear, slower, faster).
 - **`python scripts/smoke.py [out_dir] [tier]`**: Playwright (Chromium on SwiftShader) against `npm run preview`, with a preloaded save (3 planets cleared, tutorial seen). Desktop: Continue is offered; Options opens and closes; Planet select lists planets 1–4 and starts planet 2; the intro card shows; thrust, rotate, fire; pause, the loop **idling** while paused and waking on resume; the planet summary after towing the pod out, and Next planet; pause → Main menu. Emulated 412 × 860 touch phone: Options, How to play (four pages, stepping each carousel with ▶ and checking the slide changes), Planet select and pause → Main menu by tap; the nipplejs stick (steer, then full push → thrust); holding ◎ and ▲ and verifying release. Landscape 860 × 412 phone: every main-menu item is on screen, and Options works by tap. It fails on any page error and saves screenshots. Software GL runs at a few fps, so every check **polls** game state through `window.__game` / `window.__running` instead of sleeping, and boot waits up to 3 minutes (the high tier in software is slow).
 - **`npm run typecheck`** and **`npm run format`** (Prettier with the repo's `.prettierrc`).
 
@@ -506,11 +516,13 @@ Feel constants are in `CFG` (`core/game.ts`); per-planet scaling is in `difficul
 | `mineSight` / `mineSpeed`     | 12 / 2.4 u/s      | mine detection range / base homing speed      |
 | `GATE_ON` / `GATE_WARN`       | 55% / 0.4 s       | gate duty cycle / flicker before switching on |
 | `GHOST_DT`                    | 0.1 s             | ghost sample interval                         |
+| `spawnGuard`                  | 1.5 s             | respawn protection                            |
+| `windup`                      | 0.6 s             | turret warning glow before it fires           |
+| `POD_NEAR` / `POD_ZOOM`       | 14 / 1.25×        | camera pull-back near an unlatched pod        |
 
 ## 18. Known limits and extension points
 
 - **No versus mode.** Gravity Force's split-screen dogfight was deferred. It would fit the architecture: two ships in `Game`, two `Input`s (gamepads 1 and 2 are already polled), and a shared or split camera.
-- **Ghosts are per planet and campaign only**; the daily planet doesn't record one.
 - **Indestructible terrain**: bullets stop at rock. Destructible cells would need a `grid` write plus rebuilding that cell's chunk (chunks make this cheap now).
 - **The governor only steps down.** Stepping back up would need hysteresis to avoid flapping.
 - **Themes cycle every 24 planets**; to theme by something else (difficulty band, depth), change `themeFor()`.

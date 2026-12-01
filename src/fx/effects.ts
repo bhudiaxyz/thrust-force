@@ -403,8 +403,6 @@ export class Effects {
         this.scorches.geometry.attributes.position.needsUpdate = true;
     }
 
-
-
     /** nearRock: the blast is against a wall, so some debris is chunks of that rock. */
     explode(x: number, y: number, big: boolean, nearRock = false) {
         const k = big ? 1 : 0.45;

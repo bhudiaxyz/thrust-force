@@ -13,13 +13,14 @@ Thrust Force is a gravity-and-inertia cave shooter built with Three.js, TypeScri
 - **Reactor gambit**: each hit on the reactor briefly stuns the turrets. Hit it enough times and it goes critical, leaving ten seconds to get out. Escape and the planet goes with it, for a big bonus.
 - **A gentle start, a long climb**: planets 1 to 5 are a warm-up with light gravity, short wide shafts and slow, inaccurate turrets. Over 100 planets, climbing in bands of ten, gravity grows, the shafts get deeper and twistier with dead ends, loops and open caverns, and the turrets multiply and sharpen their aim.
 - **New threats as you go**: homing mines from planet 11, cycling laser gates from planet 21, turrets that lead their shots from planet 31, and reversed gravity on the last planet of each band from planet 20, where you land upside down on ceilings.
-- **Checkpoints and landing pads**: glowing beacons at each switchback become your respawn point, and gentle touchdowns on green pads refuel you.
-- **Medals and planet select**: earn up to three stars per planet (pod recovered, reactor destroyed, beating par time), then replay any planet you've unlocked, racing a translucent ghost of your best run.
-- **Daily planet**: a fresh layout every day, the same for everyone, with your best score for the day kept.
+- **Checkpoints and landing pads**: glowing beacons at each switchback become your respawn point, and gentle touchdowns on green pads refuel you. After a crash you're briefly protected from shots, mines and gates.
+- **Fair warning**: turrets flare red for a moment before they fire, a landing readout tells you whether a touchdown will land, and arrows at the screen edge point to the pod and, when you're low, to fuel.
+- **Medals and planet select**: earn up to three stars per planet (pod recovered, reactor destroyed, beating par time), then replay any planet you've unlocked, racing a translucent ghost of your best run and your best time.
+- **Daily planet**: a fresh layout every day, the same for everyone, with your best score and a ghost of your best run for the day kept.
 - **Every planet has its own name and look**: _Planet 1: Avren_, _Planet 2: Kesra_ and so on, each with one of 24 colour themes.
 - **Voxel geology**: rock is built from pixel-art blocks (topsoil, gravel, stone, strata, cobble, sandstone, shale, fossil beds and basalt), each painted in several variants, with glowing ore veins and crystals in the cave walls. Every planet has its own mix of rock types.
-- **Neon voxel look**: glowing edge lines, a light that rides with your ship, an engine trail that breaks up into sparks, breathing ore and crystals, drifting coloured dust in the caves, caves that darken with depth, bloom, shadows and dramatic voxel explosions with tumbling embers, rock debris and shockwaves.
-- **Fixtures you can read at a glance**: lightning crackles around the pod, turrets and mines glow red with danger, fuel cells glow green, landing pads project "land here" chevrons, checkpoints are glowing crystals, and laser gates crackle along their beams.
+- **Neon voxel look**: glowing edge lines, a light that rides with your ship, an engine trail that breaks up into sparks, heat shimmer behind the engine, glowing scorch marks where shots hit rock, a reactor meltdown that turns the caves red, breathing ore and crystals, drifting coloured dust in the caves, caves that darken with depth, bloom, shadows and dramatic voxel explosions with tumbling embers, rock debris and shockwaves.
+- **Fixtures you can read at a glance**: lightning crackles around the pod (towed on a rod that glows as it strains), the tractor beam shines down in a cone, turrets and mines glow red with danger, fuel cells glow green, landing pads project "land here" chevrons, checkpoints are glowing crystals, and laser gates crackle along their beams.
 - **Feedback you can feel**: the screen edges flash when your shield takes a hit and pulse on low fuel or a critical reactor; landings dip the camera; menus tick and chirp; press thrust to skip the death pause.
 - **Minimap**: the whole planet in the corner, with you, the pod, the reactor, turrets and fuel. It folds away to an icon on small screens.
 - **Fuel matters**: thrust and shield both burn fuel. Land on pads, or hover over fuel cells with the tractor beam, to refuel.
@@ -93,4 +94,4 @@ Every menu is tappable. The joypad sits in the bottom-left corner and the button
 
 ## License
 
-Released under the [MIT License](LICENSE). _Thrust_ is a trademark of its owners; this is an independent, non-commercial homage.  All levels, names, characters, art, sound and music are original and generated in code.
+Released under the [MIT License](LICENSE). _Thrust_ is a trademark of its owners; this is an independent, non-commercial homage. All levels, names, characters, art, sound and music are original and generated in code.

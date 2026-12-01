@@ -397,7 +397,10 @@ for (let n = 1; n <= 100; n++) {
     for (let i = 0; i < 120 * (CFG.windup - 0.1); i++) (hold(), tg.update(1 / 120, idle));
     assert.ok(!tg.bullets.some((b) => b.enemy), "no shot during the wind-up");
     for (let i = 0; i < 120 * 0.2; i++) (hold(), tg.update(1 / 120, idle));
-    assert.ok(tg.bullets.some((b) => b.enemy), "fires after the wind-up");
+    assert.ok(
+        tg.bullets.some((b) => b.enemy),
+        "fires after the wind-up"
+    );
 
     // Landing readout: slow and upright over the ground → landOk; tilted → not.
     const lg = new Game(1);
