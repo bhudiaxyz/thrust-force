@@ -56,6 +56,8 @@ export interface SaveData {
     bestTime: Record<number, number>;
     best: number;
     daily: Record<string, number>;
+    /** Call sign last signed on the online high-score board (src/db/scores.ts). */
+    name: string;
     seenHowto: boolean;
     options: Options;
 }
@@ -68,6 +70,7 @@ const DEFAULTS: SaveData = {
     bestTime: {},
     best: 0,
     daily: {},
+    name: "",
     seenHowto: false,
     options: {
         music: 0.5,

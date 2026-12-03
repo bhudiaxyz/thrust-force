@@ -30,6 +30,7 @@
  *      first 0.7 s; a shot absorbed by the shield emits shieldHit and isn't fatal.
  *  12. Respawn protection stops a shot and lapses; a turret that sees the ship arms, holds its
  *      fire through the wind-up, then fires; the landing readout (ground, landOk); best times.
+ *  13. High scores: offline without Supabase settings; who qualifies for the board.
  *
  * Usage
  *   npm run check  (node --import ./scripts/ts-resolve.mjs scripts/check.ts). Prints
@@ -50,6 +51,7 @@ import { CFG, Game, rod, type Input, type Result } from "../src/core/game";
 import { classifyGpu, TIER_SETTINGS } from "../src/render/tier";
 import { ghostPose, GHOST_DT, recordResult, save, type Ghost } from "../src/core/save";
 import { BLOCK, blockAt } from "../src/render/rock";
+import { scoreboard, type ScoreRow } from "../src/db/scores";
 
 for (let n = 1; n <= 100; n++) {
     const lv = generateLevel(n);
@@ -426,6 +428,18 @@ for (let n = 1; n <= 100; n++) {
     assert.equal(recordResult(res(70)).fastest, false);
     const r3 = recordResult(res(50));
     assert.ok(r3.fastest && r3.best === 60 && save.bestTime[77] === 50, "faster clear sets a new best time");
+}
+
+{
+    // Online high scores: no Supabase settings (as here, under Node) means offline, no requests;
+    // a score makes the board while it has room, then only by beating the last row.
+    const board = scoreboard("thrust_force", 3);
+    assert.equal(board.enabled, false, "no settings → offline");
+    const row = (score: number): ScoreRow => ({ username: "x", score, played_at: "", level_reached: null });
+    assert.ok(board.qualifies(10, [row(50), row(40)]), "room on the board");
+    assert.ok(!board.qualifies(30, [row(50), row(40), row(30)]), "a tie with the last row doesn't qualify");
+    assert.ok(board.qualifies(31, [row(50), row(40), row(30)]), "beating the last row qualifies");
+    assert.ok(!board.qualifies(0, []), "zero never qualifies");
 }
 
 console.log("check: ok");

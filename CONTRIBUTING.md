@@ -71,10 +71,14 @@ src/
   fx/
     effects.ts          sparks, voxel explosions, exhaust, ribbon trails, cave dust; shared sprite helpers
     audio.ts            WebAudio effects, engine rumble and procedural music
+  db/
+    scores.ts           online high scores over Supabase's REST API (game-agnostic, from trench-run)
   ui/
     hud.ts              HUD writer (DOM writes only on change)
     menu.ts             main menu, dialog sheets (planet select, options, four-page how to play, summary), intro card
     minimap.ts          2D-canvas planet map with live markers; static planet preview
+db/
+  high_scores.sql       the thrust_force schema: high_scores table, anon read + insert only
 public/
   manifest.webmanifest  installable app (full screen, icons)
   sw.js                 service worker: offline play, never pins an old build
@@ -402,7 +406,7 @@ Plain DOM over the canvas, styled by `styles.css` from palette-driven CSS variab
 
 ### 12.1 Screens
 
-- **Splash and main menu** (`#boot`): follows voxel-planet's boot screen, rethemed. A deep-space gradient with twinkling CSS stars and a masked cyan scan grid, an emblem of the ship inside two counter-rotating orbit rings with the amber pod circling (the favicon is the same emblem), the title, a rule and the tagline. The bar tracks **real boot steps** (§14.3); then `#boot.ready` swaps it for the **main menu** (`.ls-menu`) over the attract **tour**: **Continue** (the next uncleared planet), **New game** (How to play on first run), **Planet select**, **Daily planet**, **Options**, **How to play**. On short screens (landscape phones) the splash compacts and the menu goes two-column, so every item stays on screen; a smoke test asserts this.
+- **Splash and main menu** (`#boot`): follows voxel-planet's boot screen, rethemed. A deep-space gradient with twinkling CSS stars and a masked cyan scan grid, an emblem of the ship inside two counter-rotating orbit rings with the amber pod circling (the favicon is the same emblem), the title, a rule and the tagline. The bar tracks **real boot steps** (§14.3); then `#boot.ready` swaps it for the **main menu** (`.ls-menu`) over the attract **tour**: **Continue** (the next uncleared planet), **New game** (How to play on first run), **Planet select**, **Daily planet**, **High scores**, **Options**, **How to play**. On short screens (landscape phones) the splash compacts and the menu goes two-column, so every item stays on screen; a smoke test asserts this.
 - **Menu backdrop tour** (`tour()` in main.ts): behind the main menu the attract planet plays like a demo reel. The ship glides a Catmull-Rom spline through the start, the switchbacks and the pod chamber, covering the last `TOUR_SPEED × TOUR_SECONDS` (10 u/s × 8 s) with a gentle surge, side-to-side drift, a lean into turns and its engine firing when it brakes; then the next planet, through every theme (24). The attract `Game` is never simulated. `#boot.ready` lays a 50% dark tint over it so it never competes with the menu. It pauses while a sheet is open and doesn't run with `prefers-reduced-motion`.
 - **Sheets** (`#sheet`, `ui/menu.ts` `showSheet`): one modal dialog styled like pause (the CSS is shared via `:is(#pause, #sheet)`), above the splash. It hosts:
     - **Planet select**: a grid of planets 1 to cleared + 1, each with its name and medal stars.
@@ -425,10 +429,21 @@ Plain DOM over the canvas, styled by `styles.css` from palette-driven CSS variab
 
 ### 12.2 Progress, medals, daily planet and ghosts (`core/save.ts`)
 
-- **One save** (`localStorage['tf-save']`, JSON; under Node, with no `window`, `load()` returns defaults): planets cleared, best stars per planet, best score, daily bests by date, whether How to play has been seen, and all options. Loading merges field by field over defaults, so new options never break an old save; every write is try/caught (private mode, quota).
+- **One save** (`localStorage['tf-save']`, JSON; under Node, with no `window`, `load()` returns defaults): planets cleared, best stars and best time per planet, best score, daily bests by date, the call sign last signed on the high-score board (`name`), whether How to play has been seen, and all options. Loading merges field by field over defaults, so new options never break an old save; every write is try/caught (private mode, quota).
 - **Medals and best times**: `recordResult()` keeps the best star count and the fastest time (`bestTime`) per planet and raises `cleared`; Planet select and Continue read them.
 - **Daily planet**: `todaySeed()` (yyyymmdd) seeds the layout; its difficulty is planet `15 + seed % 40` (bands 2–6). Everyone gets the same planet that day; the day's best score is kept.
 - **Ghosts**: while a planet is played (campaign or daily), main.ts samples the ship (x, y, wrapped angle) every 0.1 s of planet time. On completion, if it beat the stored run, `saveGhost()` stores it (`tf-ghost-<n>`, or `tf-ghost-d<yyyymmdd>` for the daily planet; base64 Int16 triples, about 5 kB for 90 s). On the next attempt `ghostPose()` interpolates the stored run at the current planet time (the angle the short way round, so it never spins across ±180°), shown as a translucent ship and a minimap dot.
+
+### 12.3 Online high scores (`db/scores.ts`, `db/high_scores.sql`)
+
+The same board as trench-run (and the other games), on the shared games Supabase project, in Thrust Force's own schema, **`thrust_force`**.
+
+- **Client**: `src/db/scores.ts` is copied unchanged from trench-run; it's game-agnostic and dependency-free. `scoreboard("thrust_force")` (main.ts) gives `top()` (the best 10, highest first, ties to whoever got there first), `qualifies(score, rows)` and `submit(username, score, level)` over PostgREST. The key goes in `apikey` only, so `sb_publishable_…` keys work; `Accept-Profile` / `Content-Profile` pick the schema. Requests time out after 8 s.
+- **Offline by default**: with `VITE_SUPABASE_URL` (an http(s) URL) and `VITE_SUPABASE_ANON_KEY` both set at build time, it's online; otherwise `enabled` is false, no request is ever made, and High scores says so and shows your best. Locally, put the two values in `.env.local` (git-ignored). For the GitHub Pages build they must be passed to the build step (for example as repository variables); `deploy-pages.yml` doesn't pass them yet, like trench-run's.
+- **Menu**: High scores opens the board as a sheet (rank, call sign, planet reached, score).
+- **Game over**: if the score makes the top 10, a "New high score" sheet asks for a call sign (1–16 characters, prefilled from `save.name`), submits it with `level_reached` = the planet the run ended on (**"Planet 12 - Zoma"**, or **"Daily planet - Zoma"**), then shows the board with that row lit; Back (or Skip) returns to the game-over card. Typing in the field isn't flying: `player/input.ts` leaves keys alone while a text field has focus.
+- **Database**: `db/high_scores.sql` (trench-run's, with the schema set to `thrust_force`) creates the schema and table, an index for the ranking order, and access for the public key: read every row and insert `username`, `score`, `level_reached` only (`played_at` is stamped by the server), never update or delete, enforced by both table privileges and row-level security. Run it once in the Supabase SQL editor, then add `thrust_force` under Project Settings → Data API → Exposed schemas, or every request answers 406.
+- `check.ts` asserts the client is offline without settings and who qualifies for the board.
 
 ## 13. Audio and music (`fx/audio.ts`)
 

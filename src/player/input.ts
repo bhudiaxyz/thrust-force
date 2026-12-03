@@ -100,7 +100,9 @@ export function setPadHandler(fn: typeof onPadButton) {
 export function setupInput() {
     addEventListener("keydown", (e) => {
         const k = KEYS[e.code];
-        if (!k) return;
+        // Typing in a text field (the high-score call sign) isn't flying: let W, A, S, D, Space…
+        // reach the field.
+        if (!k || e.target instanceof HTMLInputElement) return;
         held[k] = true;
         e.preventDefault();
     });

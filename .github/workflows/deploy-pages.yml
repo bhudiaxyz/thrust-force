@@ -18,6 +18,10 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # The VITE_SUPABASE_* secrets live on the github-pages environment; a job sees an
+    # environment's secrets only if it declares that environment.
+    environment:
+      name: github-pages
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -36,6 +40,11 @@ jobs:
 
       - name: Build
         run: npm run build
+        # Vite bakes VITE_* into the bundle at build time; without these the high-score board is
+        # offline. The anon key ends up public in the JS by design (db/high_scores.sql: read/insert only).
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3

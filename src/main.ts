@@ -45,6 +45,10 @@
  *     The summary shows a campaign planet's best time ("New record" when beaten).
  *   - Feedback: shieldHit → red edge flash (flashEdge); hit → scorch mark; land → camera dip; menu highlight moves →
  *     uiMove tick, presses → uiSelect chirp (the first press anywhere unlocks audio).
+ *   - highScores(back) / offerScore(g): the online board (db/scores.ts, schema thrust_force): a
+ *     main-menu sheet (a note when the build has no Supabase settings), and at game over, when
+ *     the score makes the top 10, a call-sign form (remembered as save.name) that submits it with
+ *     the planet reached ("Planet 12 - Zoma", or "Daily planet - Zoma") and then shows the board.
  *   - registerServiceWorker(): production builds register public/sw.js for install / offline play.
  *
  * Usage
@@ -99,7 +103,10 @@ import {
     showIntro,
     showSheet,
     summaryBody,
+    scoresBody,
+    nameForm,
 } from "./ui/menu";
+import { NAME_MAX, scoreboard, type ScoreRow } from "./db/scores";
 import { Minimap, setColourBlind } from "./ui/minimap";
 import { planetName } from "./world/names";
 
@@ -223,7 +230,10 @@ function onEvent(e: GameEvent, x: number, y: number) {
     if (e === "hit") view.scorch(x, y);
     if (e === "shieldHit") flashEdge();
     if (e === "complete") setTimeout(showSummary, 1400);
-    if (e === "gameover") setPause(true);
+    if (e === "gameover") {
+        setPause(true);
+        if (board.enabled && game) void offerScore(game);
+    }
 }
 
 /** World → screen for the HUD's edge markers. */
@@ -284,6 +294,7 @@ function showMenu() {
                 : "Same for everyone today",
             action: () => startRun(DAILY_N, DAILY_SEED),
         },
+        { label: "High scores", action: () => highScores(showMenu) },
         { label: "Options", action: () => options(showMenu) },
         { label: "How to play", action: () => howto(showMenu) },
     ]);
@@ -326,6 +337,75 @@ function howto(done: () => void) {
         stopPreviews = animatePreviews(body);
     };
     page(0);
+}
+
+// ---- High scores (online board, db/scores.ts) -------------------------------------------------
+
+/** Thrust Force's board: the thrust_force schema on the shared games Supabase project. */
+const board = scoreboard("thrust_force");
+
+/** The board as a sheet; `back` runs on Back (the menu, or the game-over card regaining focus). */
+async function highScores(back: () => void, mine?: { username: string; score: number }) {
+    const open = (body: string) =>
+        showSheet({
+            title: "High scores",
+            body,
+            actions: [{ label: "Back", kbd: "Esc", primary: true, action: back }],
+            onBack: back,
+        });
+    if (!board.enabled)
+        return open(
+            `<p class="cr-note">Online high scores aren't available in this version. Your best is ${save.best.toLocaleString()}.</p>`
+        );
+    open(`<p class="cr-note">Loading&hellip;</p>`);
+    try {
+        const rows = await board.top();
+        const hit = mine && rows.find((r) => r.username === mine.username && r.score === mine.score);
+        if (sheetOpen()) open(scoresBody(rows, hit));
+    } catch (err) {
+        console.warn(err);
+        if (sheetOpen()) open(`<p class="cr-note">The high-score table can't be reached right now.</p>`);
+    }
+}
+
+/** At game over: if the score makes the board, ask for a call sign, send it and show the board. */
+async function offerScore(g: Game) {
+    let rows: ScoreRow[];
+    try {
+        rows = await board.top();
+    } catch (err) {
+        return console.warn(err);
+    }
+    if (game !== g || !board.qualifies(g.score, rows) || sheetOpen()) return;
+    const refocus = () => (closeSheet(), setPause(true));
+    const form = nameForm(g.score, board.limit, save.name, NAME_MAX);
+    const input = form.querySelector("input")!;
+    // How far the run got, as the board shows it: "Planet 12 - Zoma" (or "Daily planet - Zoma").
+    const level = `${mode === "daily" ? "Daily planet" : `Planet ${g.levelNo}`} - ${g.level.name}`;
+    const send = async () => {
+        const name = input.value.trim();
+        if (!name) return input.focus();
+        save.name = name;
+        persist();
+        try {
+            await board.submit(name, g.score, level);
+        } catch (err) {
+            console.warn(err);
+        }
+        if (sheetOpen()) void highScores(refocus, { username: name.slice(0, NAME_MAX), score: g.score });
+    };
+    form.addEventListener("submit", (e) => (e.preventDefault(), void send()));
+    showSheet({
+        title: "New high score",
+        body: form,
+        actions: [
+            { label: "Submit", kbd: "Enter", primary: true, action: () => void send() },
+            { label: "Skip", kbd: "Esc", action: refocus },
+        ],
+        onBack: refocus,
+    });
+    input.focus({ preventScroll: true });
+    input.select();
 }
 
 function planetSelect() {

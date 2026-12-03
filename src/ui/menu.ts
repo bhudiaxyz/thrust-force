@@ -43,6 +43,7 @@ import { planetName } from "../world/names";
 import type { Options } from "../core/save";
 import { isTouch } from "../player/input";
 import type { PreviewId } from "../render/preview";
+import type { ScoreRow } from "../db/scores";
 
 let onSheetBack: (() => void) | null = null; // the open sheet's Esc / B action
 let introTimer = 0;
@@ -405,6 +406,27 @@ export function wireCarousels(root: HTMLElement) {
         );
         show();
     }
+}
+
+// ---- High scores ------------------------------------------------------------------------------
+
+/** The online board as a ranked list; `mine` (the row just signed) is highlighted. */
+export function scoresBody(rows: ScoreRow[], mine?: ScoreRow) {
+    if (!rows.length) return `<p class="cr-note">No scores yet. Be the first on the board.</p>`;
+    const li = (r: ScoreRow) =>
+        `<li${r === mine ? ` class="mine"` : ""}><span>${esc(r.username)}</span><em>${esc(r.level_reached ?? "")}</em><b>${r.score.toLocaleString()}</b></li>`;
+    return `<ol class="scores">${rows.map(li).join("")}</ol>`;
+}
+
+/** The call-sign form shown at game over when a score makes the board. */
+export function nameForm(score: number, limit: number, name: string, maxLength: number) {
+    const form = document.createElement("form");
+    form.className = "name-form";
+    form.innerHTML = `<p class="cr-note">${score.toLocaleString()} points makes the top ${limit}. Sign the board, pilot.</p>
+<label for="hs-name">Call sign</label>
+<input id="hs-name" name="name" maxlength="${maxLength}" autocomplete="nickname" spellcheck="false" required />`;
+    form.querySelector("input")!.value = name;
+    return form;
 }
 
 // ---- Planet summary ---------------------------------------------------------------------------
