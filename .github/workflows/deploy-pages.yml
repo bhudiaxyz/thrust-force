@@ -18,6 +18,9 @@ concurrency:
 jobs:
     build:
         runs-on: ubuntu-latest
+        # The Supabase values are github-pages environment secrets, and a job only sees an
+        # environment's secrets if it names that environment.
+        environment: github-pages
         steps:
             - name: Checkout
               uses: actions/checkout@v5
@@ -36,13 +39,14 @@ jobs:
 
             - name: Build
               run: npm run build
-              # Load the sagas from Supabase (src/data/source.ts) when both repository variables are set (Settings →
-              # Secrets and variables → Actions → Variables); without them the site uses the bundled static JSON. The anon
-              # key is public by design (it ends up in the built JavaScript): db/supabase-anon.sql keeps it read-only.
-              # Never put the service_role key here.
+              # Online high scores (src/db/scores.ts) when both github-pages environment secrets are set
+              # (Settings → Environments → github-pages → Environment secrets); without them the game builds
+              # offline. Vite bakes them into the JavaScript at build time, so the anon key ends up public by
+              # design: db/high_scores.sql limits it to reading and adding scores. Never put the service_role
+              # key here.
               env:
-                  VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
-                  VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+                  VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+                  VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
 
             - name: Upload Pages artifact
               uses: actions/upload-pages-artifact@v3
