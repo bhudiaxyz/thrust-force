@@ -780,7 +780,7 @@ body {
 .ls-menu .menu-btn {
     display: flex;
     justify-content: space-between;
-    align-items: center; /* label and hint centred, also in the taller 44 px touch buttons */
+    align-items: baseline;
     gap: 1rem;
     width: 100%;
     min-width: 0;
