@@ -45,10 +45,11 @@
  *     The summary shows a campaign planet's best time ("New record" when beaten).
  *   - Feedback: shieldHit → red edge flash (flashEdge); hit → scorch mark; land → camera dip; menu highlight moves →
  *     uiMove tick, presses → uiSelect chirp (the first press anywhere unlocks audio).
- *   - highScores(back) / offerScore(g): the online board (db/scores.ts, schema thrust_force): a
- *     main-menu sheet (a note when the build has no Supabase settings), and at game over, when
- *     the score makes the top 10, a call-sign form (remembered as save.name) that submits it with
- *     the planet reached ("Planet 12 - Zoma", or "Daily planet - Zoma") and then shows the board.
+ *   - highScores() / hallOfFame() / offerScore(g): two top-ten tables of campaign runs: High
+ *     scores on this device (core/save.ts) and the online Hall of Fame (db/scores.ts, schema
+ *     thrust_force; a note when the build has no Supabase settings). A campaign game over that
+ *     makes either asks for a call sign once (save.name) and signs each it qualifies for, with
+ *     the planet reached ("Planet 12 - Zoma"); Skip still keeps the run on this device.
  *   - registerServiceWorker(): production builds register public/sw.js for install / offline play.
  *
  * Usage
@@ -74,6 +75,8 @@ import {
     GHOST_DT,
     loadGhost,
     persist,
+    addLocalScore,
+    localQualifies,
     recordResult,
     save,
     saveGhost,
@@ -232,7 +235,7 @@ function onEvent(e: GameEvent, x: number, y: number) {
     if (e === "complete") setTimeout(showSummary, 1400);
     if (e === "gameover") {
         setPause(true);
-        if (board.enabled && game) void offerScore(game);
+        if (game && mode === "campaign") void offerScore(game);
     }
 }
 
@@ -295,6 +298,7 @@ function showMenu() {
             action: () => startRun(DAILY_N, DAILY_SEED),
         },
         { label: "High scores", action: () => highScores(showMenu) },
+        { label: "Hall of fame", action: () => void hallOfFame(showMenu) },
         { label: "Options", action: () => options(showMenu) },
         { label: "How to play", action: () => howto(showMenu) },
     ]);
@@ -339,24 +343,28 @@ function howto(done: () => void) {
     page(0);
 }
 
-// ---- High scores (online board, db/scores.ts) -------------------------------------------------
+// ---- High scores (this device) and Hall of fame (online, db/scores.ts) ------------------------
 
-/** Thrust Force's board: the thrust_force schema on the shared games Supabase project. */
+/** The Hall of Fame: the thrust_force schema on the shared games Supabase project. */
 const board = scoreboard("thrust_force");
 
-/** The board as a sheet; `back` runs on Back (the menu, or the game-over card regaining focus). */
-async function highScores(back: () => void, mine?: { username: string; score: number }) {
-    const open = (body: string) =>
-        showSheet({
-            title: "High scores",
-            body,
-            actions: [{ label: "Back", kbd: "Esc", primary: true, action: back }],
-            onBack: back,
-        });
-    if (!board.enabled)
-        return open(
-            `<p class="cr-note">Online high scores aren't available in this version. Your best is ${save.best.toLocaleString()}.</p>`
-        );
+/** A scores sheet; `back` runs on Back (the menu, or the game-over card regaining focus). */
+function scoresSheet(title: string, body: string, back: () => void) {
+    showSheet({ title, body, actions: [{ label: "Back", kbd: "Esc", primary: true, action: back }], onBack: back });
+}
+
+/** This device's High scores (save.scores); `mine` is highlighted. */
+function highScores(back: () => void, mine?: ScoreRow) {
+    const note = save.best
+        ? `<p class="cr-note">On this device. Your best is ${save.best.toLocaleString()}.</p>`
+        : `<p class="cr-note">On this device.</p>`;
+    scoresSheet("High scores", note + scoresBody(save.scores, mine, "No scores yet. Finish a game to set one."), back);
+}
+
+/** The online Hall of Fame; the row matching `mine` is highlighted. */
+async function hallOfFame(back: () => void, mine?: { username: string; score: number }) {
+    const open = (body: string) => scoresSheet("Hall of fame", body, back);
+    if (!board.enabled) return open(`<p class="cr-note">The Hall of Fame isn't available in this version.</p>`);
     open(`<p class="cr-note">Loading&hellip;</p>`);
     try {
         const rows = await board.top();
@@ -364,35 +372,52 @@ async function highScores(back: () => void, mine?: { username: string; score: nu
         if (sheetOpen()) open(scoresBody(rows, hit));
     } catch (err) {
         console.warn(err);
-        if (sheetOpen()) open(`<p class="cr-note">The high-score table can't be reached right now.</p>`);
+        if (sheetOpen()) open(`<p class="cr-note">The Hall of Fame can't be reached right now.</p>`);
     }
 }
 
-/** At game over: if the score makes the board, ask for a call sign, send it and show the board. */
+/**
+ * At a campaign game over: if the score makes this device's High scores or the online Hall of
+ * Fame, one call-sign prompt signs each table it qualifies for, then shows the best table it made.
+ * Skipping still keeps the run on this device (under the last call sign used). Daily runs don't
+ * count: one planet's score doesn't compare with a campaign's.
+ */
 async function offerScore(g: Game) {
-    let rows: ScoreRow[];
-    try {
-        rows = await board.top();
-    } catch (err) {
-        return console.warn(err);
-    }
-    if (game !== g || !board.qualifies(g.score, rows) || sheetOpen()) return;
-    const refocus = () => (closeSheet(), setPause(true));
-    const form = nameForm(g.score, board.limit, save.name, NAME_MAX);
-    const input = form.querySelector("input")!;
-    // How far the run got, as the board shows it: "Planet 12 - Zoma" (or "Daily planet - Zoma").
-    const level = `${mode === "daily" ? "Daily planet" : `Planet ${g.levelNo}`} - ${g.level.name}`;
-    const send = async () => {
-        const name = input.value.trim();
-        if (!name) return input.focus();
-        save.name = name;
-        persist();
+    const local = localQualifies(g.score);
+    let fame = false;
+    if (board.enabled)
         try {
-            await board.submit(name, g.score, level);
+            fame = board.qualifies(g.score, await board.top());
         } catch (err) {
             console.warn(err);
         }
-        if (sheetOpen()) void highScores(refocus, { username: name.slice(0, NAME_MAX), score: g.score });
+    if (game !== g || (!local && !fame) || sheetOpen()) return;
+    // How far the run got, as both tables show it: "Planet 12 - Zoma".
+    const level = `Planet ${g.levelNo} - ${g.level.name}`;
+    const refocus = () => (closeSheet(), setPause(true));
+    const made =
+        fame && local ? "your High scores and the Hall of Fame" : fame ? "the Hall of Fame" : "your High scores";
+    const form = nameForm(g.score, made, save.name, NAME_MAX);
+    const input = form.querySelector("input")!;
+    const send = async () => {
+        const name = input.value.trim().slice(0, NAME_MAX);
+        if (!name) return input.focus();
+        save.name = name;
+        persist();
+        const row = local ? addLocalScore(name, g.score, level) : undefined;
+        if (fame)
+            try {
+                await board.submit(name, g.score, level);
+            } catch (err) {
+                console.warn(err);
+            }
+        if (!sheetOpen()) return;
+        if (fame) void hallOfFame(refocus, { username: name, score: g.score });
+        else highScores(refocus, row);
+    };
+    const skip = () => {
+        if (local) addLocalScore(save.name || "Pilot", g.score, level);
+        refocus();
     };
     form.addEventListener("submit", (e) => (e.preventDefault(), void send()));
     showSheet({
@@ -400,9 +425,9 @@ async function offerScore(g: Game) {
         body: form,
         actions: [
             { label: "Submit", kbd: "Enter", primary: true, action: () => void send() },
-            { label: "Skip", kbd: "Esc", action: refocus },
+            { label: "Skip", kbd: "Esc", action: skip },
         ],
-        onBack: refocus,
+        onBack: skip,
     });
     input.focus({ preventScroll: true });
     input.select();

@@ -30,7 +30,8 @@
  *      first 0.7 s; a shot absorbed by the shield emits shieldHit and isn't fatal.
  *  12. Respawn protection stops a shot and lapses; a turret that sees the ship arms, holds its
  *      fire through the wind-up, then fires; the landing readout (ground, landOk); best times.
- *  13. High scores: offline without Supabase settings; who qualifies for the board.
+ *  13. High scores: the Hall of Fame is offline without Supabase settings, and who qualifies for
+ *      it; the local table keeps the top ten, best first, ties to the earlier run.
  *
  * Usage
  *   npm run check  (node --import ./scripts/ts-resolve.mjs scripts/check.ts). Prints
@@ -49,7 +50,16 @@ import { COLORS, evenGlow, NEON_LUMA, PLANET_THEMES, themeFor } from "../src/cor
 import { dailyName, PLANET_NAMES, planetName, tooSimilar } from "../src/world/names";
 import { CFG, Game, rod, type Input, type Result } from "../src/core/game";
 import { classifyGpu, TIER_SETTINGS } from "../src/render/tier";
-import { ghostPose, GHOST_DT, recordResult, save, type Ghost } from "../src/core/save";
+import {
+    addLocalScore,
+    ghostPose,
+    GHOST_DT,
+    LOCAL_MAX,
+    localQualifies,
+    recordResult,
+    save,
+    type Ghost,
+} from "../src/core/save";
 import { BLOCK, blockAt } from "../src/render/rock";
 import { scoreboard, type ScoreRow } from "../src/db/scores";
 
@@ -440,6 +450,26 @@ for (let n = 1; n <= 100; n++) {
     assert.ok(!board.qualifies(30, [row(50), row(40), row(30)]), "a tie with the last row doesn't qualify");
     assert.ok(board.qualifies(31, [row(50), row(40), row(30)]), "beating the last row qualifies");
     assert.ok(!board.qualifies(0, []), "zero never qualifies");
+}
+
+{
+    // The local High scores table: best first, ties to the earlier run, the top LOCAL_MAX kept.
+    save.scores = [];
+    assert.ok(!localQualifies(0), "a zero score never makes the table");
+    for (let i = 0; i < LOCAL_MAX + 2; i++)
+        addLocalScore(`p${i}`, (i % 5) * 100 + 100, "Planet 1 - Avren", `2026-01-${10 + i}`);
+    assert.equal(save.scores.length, LOCAL_MAX, "the table keeps the top ten");
+    const sc = save.scores.map((r) => r.score);
+    assert.deepEqual(
+        sc,
+        [...sc].sort((a, b) => b - a),
+        "best first"
+    );
+    assert.equal(save.scores[0].username, "p4", "a tie goes to whoever got there first");
+    assert.ok(!localQualifies(sc[sc.length - 1]), "equalling the lowest score doesn't knock it off");
+    assert.equal(addLocalScore("x", 50, "Planet 1 - Avren"), undefined, "too low a score isn't added");
+    assert.equal(addLocalScore("top", 9999, "Planet 9 - Zerith")?.username, "top", "a new best goes in");
+    assert.equal(save.scores[0].username, "top");
 }
 
 console.log("check: ok");

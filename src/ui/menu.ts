@@ -410,19 +410,19 @@ export function wireCarousels(root: HTMLElement) {
 
 // ---- High scores ------------------------------------------------------------------------------
 
-/** The online board as a ranked list; `mine` (the row just signed) is highlighted. */
-export function scoresBody(rows: ScoreRow[], mine?: ScoreRow) {
-    if (!rows.length) return `<p class="cr-note">No scores yet. Be the first on the board.</p>`;
+/** A high-score table as a ranked list; `mine` (the row just signed) is highlighted. */
+export function scoresBody(rows: ScoreRow[], mine?: ScoreRow, empty = "No scores yet. Be the first on the board.") {
+    if (!rows.length) return `<p class="cr-note">${esc(empty)}</p>`;
     const li = (r: ScoreRow) =>
         `<li${r === mine ? ` class="mine"` : ""}><span>${esc(r.username)}</span><em>${esc(r.level_reached ?? "")}</em><b>${r.score.toLocaleString()}</b></li>`;
     return `<ol class="scores">${rows.map(li).join("")}</ol>`;
 }
 
-/** The call-sign form shown at game over when a score makes the board. */
-export function nameForm(score: number, limit: number, name: string, maxLength: number) {
+/** The call-sign form shown at game over; `made` names the table(s) the score makes. */
+export function nameForm(score: number, made: string, name: string, maxLength: number) {
     const form = document.createElement("form");
     form.className = "name-form";
-    form.innerHTML = `<p class="cr-note">${score.toLocaleString()} points makes the top ${limit}. Sign the board, pilot.</p>
+    form.innerHTML = `<p class="cr-note">${score.toLocaleString()} points makes ${esc(made)}. Sign it, pilot.</p>
 <label for="hs-name">Call sign</label>
 <input id="hs-name" name="name" maxlength="${maxLength}" autocomplete="nickname" spellcheck="false" required />`;
     form.querySelector("input")!.value = name;

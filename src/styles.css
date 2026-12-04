@@ -1241,6 +1241,14 @@ body {
  * columns so every item stays reachable. */
 #boot {
     overflow-y: auto;
+    place-items: safe center; /* overflowing content scrolls instead of being cut off at the top */
+}
+/* Medium-height screens (most laptops): the eight menu items go two-column so they all fit. */
+@media (max-height: 780px) {
+    #boot.ready .ls-menu {
+        width: min(640px, 92vw);
+        grid-template-columns: 1fr 1fr;
+    }
 }
 @media (max-height: 560px) {
     #boot {

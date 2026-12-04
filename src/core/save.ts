@@ -17,6 +17,9 @@
  *     loadGhost store one ghost per campaign planet ('tf-ghost-<n>') or daily planet
  *     ('tf-ghost-d<yyyymmdd>') as
  *     base64 Int16 triples (x, y × 50, angle × 1000), about 5 kB for a 90 s run.
+ *   - localQualifies(score) / addLocalScore(name, score, level): this device's High scores table
+ *     (save.scores: the top LOCAL_MAX campaign runs, best first, ties to the earlier run; the
+ *     online Hall of Fame is db/scores.ts). save.name is the call sign last signed.
  *   - todaySeed(): yyyymmdd as a number, the daily planet's layout seed.
  *   - ghostPose interpolates the angle the short way round, so a ghost never spins when its
  *     recorded heading crosses ±180°.
@@ -36,6 +39,7 @@
  * See also: main.ts, ui/menu.ts (planet select, options); CONTRIBUTING.md "12. UI".
  */
 import type { Assist, Result } from "./game";
+import type { ScoreRow } from "../db/scores";
 
 export interface Options {
     music: number;
@@ -56,13 +60,17 @@ export interface SaveData {
     bestTime: Record<number, number>;
     best: number;
     daily: Record<string, number>;
-    /** Call sign last signed on the online high-score board (src/db/scores.ts). */
+    /** Call sign last signed on a high-score table. */
     name: string;
+    /** This device's High scores (campaign runs), best first: the same rows as the Hall of Fame's. */
+    scores: ScoreRow[];
     seenHowto: boolean;
     options: Options;
 }
 
 export const GHOST_DT = 0.1;
+/** How many runs the local High scores table keeps. */
+export const LOCAL_MAX = 10;
 
 const DEFAULTS: SaveData = {
     cleared: 0,
@@ -71,6 +79,7 @@ const DEFAULTS: SaveData = {
     best: 0,
     daily: {},
     name: "",
+    scores: [],
     seenHowto: false,
     options: {
         music: 0.5,
@@ -131,6 +140,25 @@ export function recordResult(r: Result) {
     if (fastest) save.bestTime[r.n] = r.time;
     persist();
     return { better, fastest, best };
+}
+
+/** Whether a score makes this device's High scores table. */
+export const localQualifies = (score: number) =>
+    score > 0 && (save.scores.length < LOCAL_MAX || score > save.scores[save.scores.length - 1].score);
+
+/**
+ * Adds a run to the local table: best first, ties to whoever got there first (like the Hall of
+ * Fame), the top LOCAL_MAX kept. Returns the row (the table highlights it), or undefined if it
+ * didn't make it.
+ */
+export function addLocalScore(username: string, score: number, level: string, at = new Date().toISOString()) {
+    if (!localQualifies(score)) return undefined;
+    const row: ScoreRow = { username, score, level_reached: level, played_at: at };
+    save.scores = [...save.scores, row]
+        .sort((a, b) => b.score - a.score || a.played_at.localeCompare(b.played_at))
+        .slice(0, LOCAL_MAX);
+    persist();
+    return row;
 }
 
 export function todaySeed(d = new Date()) {

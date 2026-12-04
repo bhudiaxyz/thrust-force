@@ -16,7 +16,7 @@ Thrust Force is a gravity-and-inertia cave shooter built with Three.js, TypeScri
 - **Checkpoints and landing pads**: glowing beacons at each switchback become your respawn point, and gentle touchdowns on green pads refuel you. After a crash you're briefly protected from shots, mines and gates.
 - **Fair warning**: turrets flare red for a moment before they fire, a landing readout tells you whether a touchdown will land, and arrows at the screen edge point to the pod and, when you're low, to fuel.
 - **Medals and planet select**: earn up to three stars per planet (pod recovered, reactor destroyed, beating par time), then replay any planet you've unlocked, racing a translucent ghost of your best run and your best time.
-- **Online high scores**: a top-10 board on the main menu; a game over that makes it asks for your call sign and records the planet you reached ("Planet 12 - Zoma").
+- **High scores and Hall of fame**: two top-ten tables of campaign runs, **High scores** on your device and the online **Hall of fame**. A game good enough for either asks your call sign once and goes on each it makes, with the planet you reached ("Planet 12 - Zoma").
 - **Daily planet**: a fresh layout every day, the same for everyone, with your best score and a ghost of your best run for the day kept.
 - **Every planet has its own name and look**: _Planet 1: Avren_, _Planet 2: Kesra_ and so on, each with one of 24 colour themes.
 - **Voxel geology**: rock is built from pixel-art blocks (topsoil, gravel, stone, strata, cobble, sandstone, shale, fossil beds and basalt), each painted in several variants, with glowing ore veins and crystals in the cave walls. Every planet has its own mix of rock types.
