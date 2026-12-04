@@ -12,7 +12,8 @@
  *   - showSheet({ title, body, actions, onBack }): opens #sheet with a body (HTML string or
  *     Node) and a row of action buttons; returns close(). Esc / gamepad B = onBack.
  *   - menuNav(dir) / menuSelect() / menuBack(): keyboard arrows and gamepad d-pad / A / B move
- *     focus through the visible menu or sheet and press the focused control.
+ *     focus through the visible menu or sheet (scrolling the item into view: the main menu scrolls
+ *     on portrait phones) and press the focused control.
  *   - planetSelectBody(cleared, stars, onPick): a grid of unlocked planets (cleared + 1) with
  *     names and medal stars.
  *   - optionsBody(opts, onChange): sliders, selects and toggles bound to an Options object.
@@ -136,7 +137,11 @@ export function menuNav(dir: 1 | -1) {
     const els = focusables();
     if (!els.length) return;
     const i = els.indexOf(document.activeElement as HTMLElement);
-    els[(i + dir + els.length) % els.length].focus({ preventScroll: true });
+    const el = els[(i + dir + els.length) % els.length];
+    el.focus({ preventScroll: true });
+    // The main menu scrolls on portrait phones: bring the highlighted item into view (only as far
+    // as needed, so nothing jumps when it's already visible).
+    el.scrollIntoView({ block: "nearest" });
 }
 
 export function menuSelect() {

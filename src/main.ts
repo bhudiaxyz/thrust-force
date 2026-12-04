@@ -294,7 +294,7 @@ function showMenu() {
             label: "Daily planet",
             hint: save.daily[DAILY_KEY]
                 ? `Today's best ${save.daily[DAILY_KEY].toLocaleString()}`
-                : "Same for everyone today",
+                : "Same for all today",
             action: () => startRun(DAILY_N, DAILY_SEED),
         },
         { label: "High scores", action: () => highScores(showMenu) },
