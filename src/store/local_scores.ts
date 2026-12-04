@@ -1,6 +1,6 @@
 /**
- * Save — everything the game remembers between visits, in localStorage: progress, medals,
- * daily-planet bests, options, and ghost runs.
+ * Local scores — everything the game remembers between visits, in localStorage: progress, medals,
+ * best times, daily-planet bests, this device's High scores, options, and ghost runs.
  *
  * Purpose
  *   One typed place for persistence, so no other module touches localStorage keys directly
