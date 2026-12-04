@@ -46,7 +46,7 @@
  *   - Feedback: shieldHit → red edge flash (flashEdge); hit → scorch mark; land → camera dip; menu highlight moves →
  *     uiMove tick, presses → uiSelect chirp (the first press anywhere unlocks audio).
  *   - highScores() / hallOfFame() / offerScore(g): two top-ten tables of campaign runs: High
- *     scores on this device (core/save.ts) and the online Hall of Fame (db/scores.ts, schema
+ *     scores on this device (store/local_scores.ts) and the online Hall of Fame (store/remote_scores.ts, schema
  *     thrust_force; a note when the build has no Supabase settings). A campaign game over that
  *     makes either asks for a call sign once (save.name) and signs each it qualifies for, with
  *     the planet reached ("Planet 12 - Zoma"); Skip still keeps the run on this device.
@@ -64,7 +64,7 @@
  *     during a run.
  *   - window.__game / window.__running are read-only test hooks used by scripts/smoke.py.
  *
- * See also: core/game.ts, render/view.ts, ui/menu.ts, core/save.ts, player/input.ts, ui/hud.ts,
+ * See also: core/game.ts, render/view.ts, ui/menu.ts, store/local_scores.ts, player/input.ts, ui/hud.ts,
  * ui/minimap.ts, fx/audio.ts, render/tier.ts; CONTRIBUTING.md "12. UI", "14. Frame loop, idle and boot".
  */
 import "./styles.css";
@@ -82,7 +82,7 @@ import {
     saveGhost,
     todaySeed,
     type Ghost,
-} from "./core/save";
+} from "./store/local_scores";
 import { isMuted, setEngine, setMusicIntensity, setVolumes, sfx, suspendAudio, toggleMute, unlock } from "./fx/audio";
 import { enterFullscreen, keepAwake } from "./player/device";
 import { clearInput, HELP, isTouch, pollPads, setPadHandler, setStickThrust, setupInput, steer } from "./player/input";
@@ -109,7 +109,7 @@ import {
     scoresBody,
     nameForm,
 } from "./ui/menu";
-import { NAME_MAX, scoreboard, type ScoreRow } from "./db/scores";
+import { NAME_MAX, scoreboard, type ScoreRow } from "./store/remote_scores";
 import { Minimap, setColourBlind } from "./ui/minimap";
 import { planetName } from "./world/names";
 
@@ -343,7 +343,7 @@ function howto(done: () => void) {
     page(0);
 }
 
-// ---- High scores (this device) and Hall of fame (online, db/scores.ts) ------------------------
+// ---- High scores (this device) and Hall of fame (online, store/remote_scores.ts) ------------------------
 
 /** The Hall of Fame: the thrust_force schema on the shared games Supabase project. */
 const board = scoreboard("thrust_force");

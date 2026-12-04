@@ -55,7 +55,6 @@ src/
     game.ts             rules + physics: flight, pod, threats, checkpoints, pads, results, stats (pure)
     palette.ts          every colour: 24 planet themes + fixed colours; UI colours → CSS variables
     random.ts           the shared seeded PRNG (pure)
-    save.ts             localStorage: progress, medals, daily bests, options, ghosts
   world/
     level.ts            difficulty curve, cave generator, isRock / isAir / solidAt / lineOfSight / gates (pure)
     names.ts            single-word planet names (pure)
@@ -71,8 +70,9 @@ src/
   fx/
     effects.ts          sparks, voxel explosions, exhaust, ribbon trails, cave dust; shared sprite helpers
     audio.ts            WebAudio effects, engine rumble and procedural music
-  db/
-    scores.ts           the online Hall of Fame over Supabase's REST API (game-agnostic, from trench-run)
+  store/
+    local_scores.ts     localStorage: progress, medals, best times, daily bests, High scores, options, ghosts
+    remote_scores.ts    the online Hall of Fame over Supabase's REST API (game-agnostic, from trench-run)
   ui/
     hud.ts              HUD writer (DOM writes only on change)
     menu.ts             main menu, dialog sheets (planet select, options, four-page how to play, summary), intro card
@@ -114,7 +114,7 @@ The design follows one rule: **simulation and presentation don't share state the
 - **Events** carry the one-way information that can't be polled: explosions, shots, pickups. `Game.onEvent(e, x, y)` is one callback. `main.ts` maps each event to a sound (`sfx[e]`), a layered explosion (`boom` / `bigBoom` → `View.explode`) or a small burst (the `BURSTS` table).
 - **`Input`** is five booleans (`left, right, thrust, fire, shield`). The game never sees devices; `player/input.ts` merges them (§11).
 - **Content is data**: planets from `generateLevel(n)`, looks from `themeFor(n)`, names from `planetName(n)`, difficulty from `difficulty(n)`, all deterministic in `n` (and the daily seed).
-- **Flow is main.ts's**: menu → run → summary / game over → menu (§12, §14); `ui/menu.ts` only renders and reports choices, and `core/save.ts` remembers them.
+- **Flow is main.ts's**: menu → run → summary / game over → menu (§12, §14); `ui/menu.ts` only renders and reports choices, and `store/local_scores.ts` remembers them.
 
 The split keeps the logic checkable without a browser, and it lets the title screen draw a live, idle "attract" `Game` through the same `View`.
 
@@ -427,19 +427,19 @@ Plain DOM over the canvas, styled by `styles.css` from palette-driven CSS variab
 - **Touch**: tap targets are at least 44 px on coarse pointers, keyboard hints are hidden there, and the touch flight controls show only during a run.
 - **Accessibility basics**: `role="dialog"`, `aria-modal`, `aria-labelledby`, `aria-live` messages, labelled buttons, focus moved into each dialog, visible focus outlines, and `prefers-reduced-motion` stops splash and intro animation.
 
-### 12.2 Progress, medals, daily planet and ghosts (`core/save.ts`)
+### 12.2 Progress, medals, daily planet and ghosts (`store/local_scores.ts`)
 
 - **One save** (`localStorage['tf-save']`, JSON; under Node, with no `window`, `load()` returns defaults): planets cleared, best stars and best time per planet, best score, daily bests by date, the call sign last signed on a high-score table (`name`), this device's High scores (`scores`), whether How to play has been seen, and all options. Loading merges field by field over defaults, so new options never break an old save; every write is try/caught (private mode, quota).
 - **Medals and best times**: `recordResult()` keeps the best star count and the fastest time (`bestTime`) per planet and raises `cleared`; Planet select and Continue read them.
 - **Daily planet**: `todaySeed()` (yyyymmdd) seeds the layout; its difficulty is planet `15 + seed % 40` (bands 2–6). Everyone gets the same planet that day; the day's best score is kept.
 - **Ghosts**: while a planet is played (campaign or daily), main.ts samples the ship (x, y, wrapped angle) every 0.1 s of planet time. On completion, if it beat the stored run, `saveGhost()` stores it (`tf-ghost-<n>`, or `tf-ghost-d<yyyymmdd>` for the daily planet; base64 Int16 triples, about 5 kB for 90 s). On the next attempt `ghostPose()` interpolates the stored run at the current planet time (the angle the short way round, so it never spins across ±180°), shown as a translucent ship and a minimap dot.
 
-### 12.3 High scores and Hall of Fame (`core/save.ts`, `db/scores.ts`, `db/high_scores.sql`)
+### 12.3 High scores and Hall of Fame (`store/local_scores.ts`, `store/remote_scores.ts`, `db/high_scores.sql`)
 
 Two top-ten tables of **campaign** runs, as in bedrock-dash (daily runs don't count: one planet's score doesn't compare with a campaign's). Both are shown alike (`scoresBody`: rank, call sign, planet reached, score), with the run just signed highlighted.
 
-- **High scores** is this device's: `tf-save` `scores` (`localQualifies`, `addLocalScore` in `core/save.ts`; best first, ties to the earlier run, `LOCAL_MAX` (10) kept; asserted in `check.ts`). It always works, offline included, and notes your best score.
-- **Hall of fame** is online, on the shared games Supabase project in Thrust Force's own schema, **`thrust_force`**. The client, `src/db/scores.ts`, is copied unchanged from trench-run; it's game-agnostic and dependency-free. `scoreboard("thrust_force")` (main.ts) gives `top()` (the best 10, highest first, ties to whoever got there first), `qualifies(score, rows)` and `submit(username, score, level)` over PostgREST. The key goes in `apikey` only, so `sb_publishable_…` keys work; `Accept-Profile` / `Content-Profile` pick the schema; requests time out after 8 s.
+- **High scores** is this device's: `tf-save` `scores` (`localQualifies`, `addLocalScore` in `store/local_scores.ts`; best first, ties to the earlier run, `LOCAL_MAX` (10) kept; asserted in `check.ts`). It always works, offline included, and notes your best score.
+- **Hall of fame** is online, on the shared games Supabase project in Thrust Force's own schema, **`thrust_force`**. The client, `src/store/remote_scores.ts`, is copied unchanged from trench-run; it's game-agnostic and dependency-free. `scoreboard("thrust_force")` (main.ts) gives `top()` (the best 10, highest first, ties to whoever got there first), `qualifies(score, rows)` and `submit(username, score, level)` over PostgREST. The key goes in `apikey` only, so `sb_publishable_…` keys work; `Accept-Profile` / `Content-Profile` pick the schema; requests time out after 8 s.
 - **Offline by default**: with `VITE_SUPABASE_URL` (an http(s) URL) and `VITE_SUPABASE_ANON_KEY` both set at build time, the Hall of Fame is online; otherwise it says it isn't available, and no request is ever made. Locally, put the two values in `.env.local` (git-ignored). For the GitHub Pages build they must be passed to the build step (for example as repository variables); `deploy-pages.yml` doesn't pass them yet, like trench-run's and bedrock-dash's.
 - **Game over** (campaign): if the score makes either table, one "New high score" prompt asks for a call sign (1–16 characters, prefilled from `save.name`) and says which table(s) it makes; Submit signs each table it qualifies for with `level_reached` = the planet the run ended on (**"Planet 12 - Zoma"**), then shows the Hall of Fame if it made it, else High scores, with that row lit. **Skip** still keeps the run on this device, under the last call sign used. Back returns to the game-over card. Typing in the field isn't flying: `player/input.ts` leaves keys alone while a text field has focus.
 - **Database**: `db/high_scores.sql` (trench-run's, with the schema set to `thrust_force`) creates the schema and table, an index for the ranking order, and access for the public key: read every row and insert `username`, `score`, `level_reached` only (`played_at` is stamped by the server), never update or delete, enforced by both table privileges and row-level security. Run it once in the Supabase SQL editor, then add `thrust_force` under Project Settings → Data API → Exposed schemas, or every request answers 406.

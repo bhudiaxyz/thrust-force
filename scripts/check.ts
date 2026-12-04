@@ -59,9 +59,9 @@ import {
     recordResult,
     save,
     type Ghost,
-} from "../src/core/save";
+} from "../src/store/local_scores";
 import { BLOCK, blockAt } from "../src/render/rock";
-import { scoreboard, type ScoreRow } from "../src/db/scores";
+import { scoreboard, type ScoreRow } from "../src/store/remote_scores";
 
 for (let n = 1; n <= 100; n++) {
     const lv = generateLevel(n);

@@ -34,17 +34,17 @@
  *   - Text comes in through textContent or escaped templates; planet names are generated, but
  *     nothing user-supplied is ever injected as HTML.
  *
- * See also: main.ts (flow), core/save.ts (options, progress), ui/minimap.ts (preview), index.html
+ * See also: main.ts (flow), store/local_scores.ts (options, progress), ui/minimap.ts (preview), index.html
  * (#sheet, #intro, .ls-menu), styles.css; CONTRIBUTING.md "12. UI".
  */
 import type { Result } from "../core/game";
 import type { Level } from "../world/level";
 import { Minimap } from "./minimap";
 import { planetName } from "../world/names";
-import type { Options } from "../core/save";
+import type { Options } from "../store/local_scores";
 import { isTouch } from "../player/input";
 import type { PreviewId } from "../render/preview";
-import type { ScoreRow } from "../db/scores";
+import type { ScoreRow } from "../store/remote_scores";
 
 let onSheetBack: (() => void) | null = null; // the open sheet's Esc / B action
 let introTimer = 0;

@@ -19,7 +19,7 @@
  *     base64 Int16 triples (x, y × 50, angle × 1000), about 5 kB for a 90 s run.
  *   - localQualifies(score) / addLocalScore(name, score, level): this device's High scores table
  *     (save.scores: the top LOCAL_MAX campaign runs, best first, ties to the earlier run; the
- *     online Hall of Fame is db/scores.ts). save.name is the call sign last signed.
+ *     online Hall of Fame is store/remote_scores.ts). save.name is the call sign last signed.
  *   - todaySeed(): yyyymmdd as a number, the daily planet's layout seed.
  *   - ghostPose interpolates the angle the short way round, so a ghost never spins when its
  *     recorded heading crosses ±180°.
@@ -38,8 +38,8 @@
  *
  * See also: main.ts, ui/menu.ts (planet select, options); CONTRIBUTING.md "12. UI".
  */
-import type { Assist, Result } from "./game";
-import type { ScoreRow } from "../db/scores";
+import type { Assist, Result } from "../core/game";
+import type { ScoreRow } from "./remote_scores";
 
 export interface Options {
     music: number;
