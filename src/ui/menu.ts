@@ -12,8 +12,11 @@
  *   - showSheet({ title, body, actions, onBack }): opens #sheet with a body (HTML string or
  *     Node) and a row of action buttons; returns close(). Esc / gamepad B = onBack.
  *   - menuNav(dir) / menuSelect() / menuBack(): keyboard arrows and gamepad d-pad / A / B move
- *     focus through the visible menu or sheet (scrolling the item into view: the main menu scrolls
- *     on portrait phones) and press the focused control.
+ *     focus through the visible menu or sheet (scrolling the item into view) and press the
+ *     focused control.
+ *   - scrollCues(scroller, content?): ▲ / ▼ chevrons on a scrolling menu's edges while more of
+ *     it is out of view; a tap scrolls most of a page. showSheet adds them to its scrolling lists
+ *     (Options, planet select); main.ts to the splash page (#boot).
  *   - planetSelectBody(cleared, stars, onPick): a grid of unlocked planets (cleared + 1) with
  *     names and medal stars.
  *   - howtoBody(page, controls): How to play's four pages (HOWTO_PAGES): the rules, the
@@ -109,6 +112,7 @@ export function showSheet(o: { title: string; body: string | Node; actions: Shee
     );
     onSheetBack = o.onBack ?? null;
     sheet.classList.add("open");
+    for (const list of body.querySelectorAll<HTMLElement>(".options, .planet-grid")) scrollCues(list);
     const first =
         sheet.querySelector<HTMLElement>(".sheet-actions .primary") ??
         sheet.querySelector<HTMLElement>(
@@ -149,6 +153,38 @@ export function menuSelect() {
 
 export function menuBack() {
     onSheetBack?.();
+}
+
+/**
+ * Chevrons in the scroller's parent (which must be positioned, or be <body>), shown while the
+ * scroller has more above / below. `content` is watched for size changes too (a menu rendered
+ * into it), as well as the scroller itself (resize, rotation, hidden). Not focusable: arrow keys
+ * and the d-pad already scroll the highlighted item into view.
+ */
+export function scrollCues(scroller: HTMLElement, content?: Element) {
+    const [up, down] = ([-1, 1] as const).map((dir) => {
+        const c = document.createElement("div");
+        c.className = `scroll-cue ${dir < 0 ? "up" : "down"}`;
+        c.setAttribute("aria-hidden", "true");
+        c.addEventListener("click", () =>
+            scroller.scrollBy({
+                top: dir * scroller.clientHeight * 0.8,
+                behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+            })
+        );
+        scroller.parentElement!.append(c);
+        return c;
+    });
+    const update = () => {
+        const max = scroller.scrollHeight - scroller.clientHeight;
+        up.hidden = scroller.scrollTop <= 1;
+        down.hidden = scroller.scrollTop >= max - 1;
+    };
+    scroller.addEventListener("scroll", update, { passive: true });
+    const ro = new ResizeObserver(update);
+    ro.observe(scroller);
+    if (content) ro.observe(content);
+    update();
 }
 
 // ---- Planet select ----------------------------------------------------------------------------

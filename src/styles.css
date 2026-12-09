@@ -836,6 +836,50 @@ html:not([data-tier="low"]) body.playing #app::after {
     cursor: default;
 }
 
+/* Scroll cues (scrollCues in ui/menu.ts): a chevron on a scrolling menu's top or bottom edge
+ * while more of it is out of view; a tap scrolls by most of a page. */
+.scroll-cue {
+    position: absolute;
+    left: 50%;
+    z-index: 55; /* over #boot (50), under the sheet (60) when on the page */
+    width: 44px;
+    height: 22px;
+    margin-left: -22px;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    background: color-mix(in srgb, var(--panel-base) 70%, transparent);
+    border: 1px solid var(--line);
+    border-radius: 11px;
+}
+.scroll-cue[hidden],
+#boot:is(.dismissed, .gone) ~ .scroll-cue /* the page's cues (in <body>) go with it */ {
+    display: none;
+}
+.scroll-cue::before {
+    content: "";
+    width: 8px;
+    height: 8px;
+    border: solid var(--cyan);
+    border-width: 2px 2px 0 0;
+    filter: drop-shadow(0 0 4px var(--cyan));
+}
+.scroll-cue.up {
+    top: 2px;
+}
+.scroll-cue.up::before {
+    transform: translateY(2px) rotate(-45deg);
+}
+.scroll-cue.down {
+    bottom: 2px;
+}
+.scroll-cue.down::before {
+    transform: translateY(-2px) rotate(135deg);
+}
+#sheet .sheet-body {
+    position: relative; /* anchors the cues of a scrolling list inside it */
+}
+
 /* Sheet: the generic dialog (planet select, options, how to play, summary). */
 /* Above the splash (#boot, 50): sheets open over the main menu as well as over play. */
 #sheet {
@@ -1227,25 +1271,13 @@ html:not([data-tier="low"]) body.playing #app::after {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 }
-/* Portrait phones: two columns of equal cells, as in mayhem-miner and clucky-egg, so the whole
- * menu shows at once with room for the backdrop; an odd last item spans both columns. Buttons
- * stay at the 44 px touch minimum; long hints give way to an ellipsis. */
+/* Portrait phones: one column; buttons stay at the 44 px touch minimum with a tighter gap
+ * (8 items ≈ 394 px), and below 700 px of height the splash above compacts too, so it fits down to
+ * a 320 x 568 phone. Shorter than that, #boot scrolls and the scroll cues show. */
 @media (max-width: 599px) and (orientation: portrait) {
-    .ls-frame {
-        padding: 0 12px; /* the menu's width below assumes 12 px a side */
-    }
     #boot.ready .ls-menu {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        width: min(380px, calc(100vw - 24px));
-        gap: 8px;
-        margin-top: 14px;
-    }
-    .ls-menu .menu-btn {
-        padding: 9px 10px;
         gap: 6px;
-    }
-    .ls-menu .menu-btn:last-child:nth-child(odd) {
-        grid-column: span 2;
+        margin-top: 14px;
     }
 }
 /* Short screens (landscape phones, small portrait phones): the splash compacts so the whole menu

@@ -95,7 +95,7 @@ function optionsBody(o: Options, onChange: (key: string) => void) {
 
     head("Display");
     item(
-        "Quality (on reload)",
+        "Quality",
         () => TIERS[tierAt()][1],
         () => (o.tier = TIERS[(tierAt() + 1) % TIERS.length][0]),
         "tier"

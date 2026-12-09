@@ -96,6 +96,7 @@ import {
     menuSelect,
     planetSelectBody,
     renderMainMenu,
+    scrollCues,
     wireCarousels,
     sheetOpen,
     showIntro,
@@ -840,6 +841,7 @@ document.querySelector(".ls-controls")!.textContent = HELP.slice(0, 4)
     .map(([k, v]) => `${k} ${v}`)
     .join("   ·   ");
 wireEvents();
+scrollCues(boot, document.querySelector(".ls-frame")!);
 void startup();
 
 // Test hooks (scripts/smoke.py reads state through these).
