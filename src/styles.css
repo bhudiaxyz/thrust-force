@@ -1277,21 +1277,13 @@ html:not([data-tier="low"]) body.playing #app::after {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 }
-/* Portrait phones: one column that scrolls once it would fill too much of the screen (about five
- * buttons, at most 46% of the height), so the touring planet stays in view. A soft fade at the
- * bottom says there's more; the extra bottom padding lets the last item scroll clear of it.
- * touch-action: the page disables touch panning (for the flight controls), so the list re-enables
- * vertical panning for itself (it's a scroll container, so its own value applies). */
+/* Portrait phones: the whole menu shows at once, no scrolling: buttons stay at the 44 px touch
+ * minimum with a tighter gap (8 items ≈ 394 px), and below 700 px of height the splash above
+ * compacts too, so it fits down to a 320 x 568 phone. */
 @media (max-width: 599px) and (orientation: portrait) {
     #boot.ready .ls-menu {
-        max-height: min(46vh, 264px);
-        overflow-y: auto;
-        overscroll-behavior: contain;
-        touch-action: pan-y;
-        padding: 2px 2px 28px;
-        scrollbar-width: thin;
-        -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
-        mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+        gap: 6px;
+        margin-top: 14px;
     }
 }
 /* Short screens (landscape phones, small portrait phones): the splash compacts so the whole menu
@@ -1316,7 +1308,7 @@ html:not([data-tier="low"]) body.playing #app::after {
         font-size: 1.8rem;
     }
     .ls-rule,
-    .ls-controls,
+    #boot.ready .ls-controls, /* beats the ready-state rule that shows it */
     .ls-sub {
         display: none;
     }
