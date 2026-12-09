@@ -14,15 +14,15 @@
  *     ~12 ms slices, a frame and a bar update between each), "Warming shaders" (View.warmup),
  *     "Loading fonts" (document.fonts.ready, capped at 1.5 s). Then the main menu.
  *   - showMenu(): the splash as main menu — Continue (next uncleared planet), New game (How to
- *     play first time), Planet select, Daily planet (layout seeded by today's date), Options,
- *     How to play.
+ *     play first time), Planet select, Daily planet (layout seeded by today's date), High scores,
+ *     Hall of fame, How to play, Options.
  *   - startRun(n, seed?): a fresh Game; mode 'campaign' or 'daily'. Each planet load shows the
  *     intro card, loads that planet's ghost and resets the recorder (onPlanetLoaded).
  *   - Planet cleared ('complete' event) → showSummary() after the blast: campaign records stars
  *     and progress and keeps the run as the ghost if fastest, then Next planet or Main menu;
  *     daily records the day's best score.
  *   - Game over → #pause as the game-over card: run stats, Fly again (same planet, fresh lives),
- *     Share result, Main menu. Pause: Resume, Restart planet, Sound, Main menu.
+ *     Share result, Main menu. Pause: Resume, Restart planet, Sound, Options, Main menu.
  *   - frame(): dt capped at 1/20 s (× 0.75 with the slow assist) → game.update(steer) → HUD →
  *     minimap (15 Hz) → hints → ghost record / playback → govern → engine + music → view.sync.
  *   - howto(done): How to play's four pages (ui/menu.ts) in the sheet, Back / Next / Let's fly;
@@ -46,11 +46,8 @@
  *     The summary shows a campaign planet's best time ("New record" when beaten).
  *   - Feedback: shieldHit → red edge flash (flashEdge); hit → scorch mark; land → camera dip; menu highlight moves →
  *     uiMove tick, presses → uiSelect chirp (the first press anywhere unlocks audio).
- *   - highScores() / hallOfFame() / offerScore(g): two top-ten tables of campaign runs: High
- *     scores on this device (store/local_scores.ts) and the online Hall of Fame (store/remote_scores.ts, schema
- *     thrust_force; a note when the build has no Supabase settings). A campaign game over that
- *     makes either asks for a call sign once (save.name) and signs each it qualifies for, with
- *     the planet reached ("Planet 12 - Zoma"); Skip still keeps the run on this device.
+ *   - High scores, Hall of fame and the game-over name prompt are ui/scores.ts (campaign runs
+ *     only); Options (main menu and pause) is ui/options.ts, applied through applyOptions().
  *   - registerServiceWorker(): production builds register public/sw.js for install / offline play.
  *
  * Usage
@@ -65,7 +62,7 @@
  *     during a run.
  *   - window.__game / window.__running are read-only test hooks used by scripts/smoke.py.
  *
- * See also: core/game.ts, render/view.ts, ui/menu.ts, store/local_scores.ts, player/input.ts, ui/hud.ts,
+ * See also: core/game.ts, render/view.ts, ui/menu.ts, ui/options.ts, ui/scores.ts, store/local_scores.ts, player/input.ts, ui/hud.ts,
  * ui/minimap.ts, fx/audio.ts, render/tier.ts; CONTRIBUTING.md "12. UI", "14. Frame loop, idle and boot".
  */
 import "./styles.css";
@@ -76,8 +73,6 @@ import {
     GHOST_DT,
     loadGhost,
     persist,
-    addLocalScore,
-    localQualifies,
     recordResult,
     save,
     saveGhost,
@@ -99,7 +94,6 @@ import {
     menuBack,
     menuNav,
     menuSelect,
-    optionsBody,
     planetSelectBody,
     renderMainMenu,
     wireCarousels,
@@ -107,10 +101,9 @@ import {
     showIntro,
     showSheet,
     summaryBody,
-    scoresBody,
-    nameForm,
 } from "./ui/menu";
-import { NAME_MAX, scoreboard, type ScoreRow } from "./store/remote_scores";
+import { options } from "./ui/options";
+import { hallOfFame, highScores, offerScore } from "./ui/scores";
 import { Minimap, setColourBlind } from "./ui/minimap";
 import { planetName } from "./world/names";
 
@@ -236,7 +229,13 @@ function onEvent(e: GameEvent, x: number, y: number) {
     if (e === "complete") setTimeout(showSummary, 1400);
     if (e === "gameover") {
         setPause(true);
-        if (game && mode === "campaign") void offerScore(game);
+        const g = game;
+        if (g && mode === "campaign")
+            void offerScore(
+                g,
+                () => game === g,
+                () => (closeSheet(), setPause(true))
+            );
     }
 }
 
@@ -300,8 +299,12 @@ function showMenu() {
         },
         { label: "High scores", action: () => highScores(showMenu) },
         { label: "Hall of fame", action: () => void hallOfFame(showMenu) },
-        { label: "Options", action: () => options(showMenu) },
         { label: "How to play", action: () => howto(showMenu) },
+        {
+            label: "Options",
+            hint: Object.values(save.options.assist).some(Boolean) ? "Assist on" : undefined,
+            action: () => options(showMenu, applyOptions),
+        },
     ]);
     wake();
 }
@@ -344,117 +347,12 @@ function howto(done: () => void) {
     page(0);
 }
 
-// ---- High scores (this device) and Hall of fame (online, store/remote_scores.ts) ------------------------
-
-/** The Hall of Fame: the thrust_force schema on the shared games Supabase project. */
-const board = scoreboard("thrust_force");
-
-/** A scores sheet; `back` runs on Back (the menu, or the game-over card regaining focus). */
-function scoresSheet(title: string, body: string, back: () => void) {
-    showSheet({ title, body, actions: [{ label: "Back", kbd: "Esc", primary: true, action: back }], onBack: back });
-}
-
-/** This device's High scores (save.scores); `mine` is highlighted. */
-function highScores(back: () => void, mine?: ScoreRow) {
-    const note = save.best
-        ? `<p class="cr-note">On this device. Your best is ${save.best.toLocaleString()}.</p>`
-        : `<p class="cr-note">On this device.</p>`;
-    scoresSheet("High scores", note + scoresBody(save.scores, mine, "No scores yet. Finish a game to set one."), back);
-}
-
-/** The online Hall of Fame; the row matching `mine` is highlighted. */
-async function hallOfFame(back: () => void, mine?: { username: string; score: number }) {
-    const open = (body: string) => scoresSheet("Hall of fame", body, back);
-    if (!board.enabled) return open(`<p class="cr-note">The Hall of Fame isn't available in this version.</p>`);
-    open(`<p class="cr-note">Loading&hellip;</p>`);
-    try {
-        const rows = await board.top();
-        const hit = mine && rows.find((r) => r.username === mine.username && r.score === mine.score);
-        if (sheetOpen()) open(scoresBody(rows, hit));
-    } catch (err) {
-        console.warn(err);
-        if (sheetOpen()) open(`<p class="cr-note">The Hall of Fame can't be reached right now.</p>`);
-    }
-}
-
-/**
- * At a campaign game over: if the score makes this device's High scores or the online Hall of
- * Fame, one call-sign prompt signs each table it qualifies for, then shows the best table it made.
- * Skipping still keeps the run on this device (under the last call sign used). Daily runs don't
- * count: one planet's score doesn't compare with a campaign's.
- */
-async function offerScore(g: Game) {
-    const local = localQualifies(g.score);
-    let fame = false;
-    if (board.enabled)
-        try {
-            fame = board.qualifies(g.score, await board.top());
-        } catch (err) {
-            console.warn(err);
-        }
-    if (game !== g || (!local && !fame) || sheetOpen()) return;
-    // How far the run got, as both tables show it: "Planet 12 - Zoma".
-    const level = `Planet ${g.levelNo} - ${g.level.name}`;
-    const refocus = () => (closeSheet(), setPause(true));
-    const made =
-        fame && local ? "your High scores and the Hall of Fame" : fame ? "the Hall of Fame" : "your High scores";
-    const form = nameForm(g.score, made, save.name, NAME_MAX);
-    const input = form.querySelector("input")!;
-    const send = async () => {
-        const name = input.value.trim().slice(0, NAME_MAX);
-        if (!name) return input.focus();
-        save.name = name;
-        persist();
-        const row = local ? addLocalScore(name, g.score, level) : undefined;
-        if (fame)
-            try {
-                await board.submit(name, g.score, level);
-            } catch (err) {
-                console.warn(err);
-            }
-        if (!sheetOpen()) return;
-        if (fame) void hallOfFame(refocus, { username: name, score: g.score });
-        else highScores(refocus, row);
-    };
-    const skip = () => {
-        if (local) addLocalScore(save.name || "Pilot", g.score, level);
-        refocus();
-    };
-    form.addEventListener("submit", (e) => (e.preventDefault(), void send()));
-    showSheet({
-        title: "New high score",
-        body: form,
-        actions: [
-            { label: "Submit", kbd: "Enter", primary: true, action: () => void send() },
-            { label: "Skip", kbd: "Esc", action: skip },
-        ],
-        onBack: skip,
-    });
-    input.focus({ preventScroll: true });
-    input.select();
-}
-
 function planetSelect() {
     showSheet({
         title: "Planet select",
         body: planetSelectBody(save.cleared, save.stars, (n) => startRun(n)),
         actions: [{ label: "Back", kbd: "Esc", action: showMenu }],
         onBack: showMenu,
-    });
-}
-
-function options(back: () => void) {
-    showSheet({
-        title: "Options",
-        body: optionsBody(save.options, (key) => {
-            applyOptions(key);
-            if (key === "tier") $("sheet-title").textContent = "Options — reload to apply quality";
-        }),
-        actions: [
-            ...(save.options.tier !== INITIAL_TIER ? [{ label: "Reload now", action: () => location.reload() }] : []),
-            { label: "Done", kbd: "Esc", primary: true, action: back },
-        ],
-        onBack: back,
     });
 }
 
@@ -594,7 +492,7 @@ function wireEvents() {
     // The run stays paused under the sheet; Done reopens the pause dialog.
     $("pause-options").addEventListener("click", () => {
         pauseEl.classList.remove("open");
-        options(() => (closeSheet(), setPause(true)));
+        options(() => (closeSheet(), setPause(true)), applyOptions);
     });
     $("pause-mute").addEventListener("click", () => {
         toggleMute();

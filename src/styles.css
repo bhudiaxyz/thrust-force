@@ -567,26 +567,6 @@ html:not([data-tier="low"]) body.playing #app::after {
     transform: translateY(-1px);
 }
 /* Options rows: a focused slider / checkbox / dropdown lights up its row. */
-.opt {
-    padding: 3px 6px;
-    margin: 0 -6px;
-    border-radius: 4px;
-    transition:
-        background 0.15s ease,
-        box-shadow 0.15s ease;
-}
-.opt:hover,
-.opt:focus-within {
-    background: color-mix(in srgb, var(--cyan) 10%, transparent);
-    box-shadow: 0 0 12px color-mix(in srgb, var(--cyan) 25%, transparent);
-}
-.opt :is(input, select):focus {
-    outline: none; /* the glowing row is the focus indicator */
-}
-.opt:focus-within > span {
-    color: var(--cyan);
-    text-shadow: 0 0 8px color-mix(in srgb, var(--cyan) 70%, transparent);
-}
 #pause #pause-resume {
     color: var(--cyan);
     background: color-mix(in srgb, var(--cyan) 10%, transparent);
@@ -922,36 +902,6 @@ html:not([data-tier="low"]) body.playing #app::after {
 .options h3 {
     margin: 10px 0 2px !important;
 }
-.opt {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 12px;
-    font-size: 13px;
-    color: var(--ink);
-}
-.opt small {
-    display: block;
-    font-size: 10px;
-    color: var(--ink-soft);
-}
-.opt input[type="range"] {
-    width: 45%;
-    accent-color: var(--cyan);
-}
-.opt input[type="checkbox"] {
-    width: 18px;
-    height: 18px;
-    accent-color: var(--cyan);
-}
-.opt select {
-    background: var(--panel-raised);
-    color: var(--ink);
-    border: 1px solid var(--line);
-    border-radius: 4px;
-    padding: 4px 6px;
-    font: inherit;
-}
 /* How to play: four pages (rules, controls, two carousels of animated previews). */
 .howto {
     padding: 2px 4px;
@@ -1277,13 +1227,25 @@ html:not([data-tier="low"]) body.playing #app::after {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 }
-/* Portrait phones: the whole menu shows at once, no scrolling: buttons stay at the 44 px touch
- * minimum with a tighter gap (8 items ≈ 394 px), and below 700 px of height the splash above
- * compacts too, so it fits down to a 320 x 568 phone. */
+/* Portrait phones: two columns of equal cells, as in mayhem-miner and clucky-egg, so the whole
+ * menu shows at once with room for the backdrop; an odd last item spans both columns. Buttons
+ * stay at the 44 px touch minimum; long hints give way to an ellipsis. */
 @media (max-width: 599px) and (orientation: portrait) {
+    .ls-frame {
+        padding: 0 12px; /* the menu's width below assumes 12 px a side */
+    }
     #boot.ready .ls-menu {
-        gap: 6px;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        width: min(380px, calc(100vw - 24px));
+        gap: 8px;
         margin-top: 14px;
+    }
+    .ls-menu .menu-btn {
+        padding: 9px 10px;
+        gap: 6px;
+    }
+    .ls-menu .menu-btn:last-child:nth-child(odd) {
+        grid-column: span 2;
     }
 }
 /* Short screens (landscape phones, small portrait phones): the splash compacts so the whole menu
@@ -1325,10 +1287,6 @@ html:not([data-tier="low"]) body.playing #app::after {
     #sheet button,
     #pause button {
         min-height: 44px;
-    }
-    .opt input[type="checkbox"] {
-        width: 24px;
-        height: 24px;
     }
 }
 

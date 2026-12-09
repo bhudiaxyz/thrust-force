@@ -1,5 +1,5 @@
 /**
- * Menu — the main menu, dialog sheets (planet select, options, how to play, planet summary),
+ * Menu — the main menu, dialog sheets (planet select, how to play, planet summary),
  * and the planet intro card.
  *
  * Purpose
@@ -16,7 +16,6 @@
  *     on portrait phones) and press the focused control.
  *   - planetSelectBody(cleared, stars, onPick): a grid of unlocked planets (cleared + 1) with
  *     names and medal stars.
- *   - optionsBody(opts, onChange): sliders, selects and toggles bound to an Options object.
  *   - howtoBody(page, controls): How to play's four pages (HOWTO_PAGES): the rules, the
  *     controls, "Obstacles & dangers" and "Ship & helpers". The last two are carousels: one
  *     animated preview (render/preview.ts) at a time, ◀ ▶ to step through; wireCarousels(root)
@@ -29,28 +28,27 @@
  *   showIntro when a planet loads; menuNav / menuSelect / menuBack from keys and gamepads.
  *
  * Highlights
- *   - Everything is plain buttons and inputs, so mouse, touch, keyboard (Tab, arrows, Enter)
+ *   - Everything is plain buttons, so mouse, touch, keyboard (Tab, arrows, Enter)
  *     and gamepads all work; focus moves into each sheet and returns when it closes.
  *   - Text comes in through textContent or escaped templates; planet names are generated, but
  *     nothing user-supplied is ever injected as HTML.
  *
- * See also: main.ts (flow), store/local_scores.ts (options, progress), ui/minimap.ts (preview), index.html
+ * See also: main.ts (flow), ui/options.ts, ui/scores.ts, store/local_scores.ts (progress), ui/minimap.ts (preview), index.html
  * (#sheet, #intro, .ls-menu), styles.css; CONTRIBUTING.md "12. UI".
  */
 import type { Result } from "../core/game";
 import type { Level } from "../world/level";
 import { Minimap } from "./minimap";
 import { planetName } from "../world/names";
-import type { Options } from "../store/local_scores";
 import { isTouch } from "../player/input";
 import type { PreviewId } from "../render/preview";
-import type { ScoreRow } from "../store/remote_scores";
 
 let onSheetBack: (() => void) | null = null; // the open sheet's Esc / B action
 let introTimer = 0;
 
 const $ = (sel: string) => document.querySelector<HTMLElement>(sel)!;
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+export const esc = (s: string) =>
+    s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 export const starText = (n: number) => "★".repeat(n) + "☆".repeat(3 - n);
 export const clock = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
 
@@ -167,111 +165,6 @@ export function planetSelectBody(cleared: number, stars: Record<number, number>,
         grid.append(b);
     }
     return grid;
-}
-
-// ---- Options ----------------------------------------------------------------------------------
-
-export function optionsBody(o: Options, onChange: (key: string) => void) {
-    const f = document.createElement("div");
-    f.className = "options";
-    const row = (label: string, control: HTMLElement, note = "") => {
-        const l = document.createElement("label");
-        l.className = "opt";
-        l.innerHTML = `<span>${esc(label)}${note ? `<small>${esc(note)}</small>` : ""}</span>`;
-        l.append(control);
-        f.append(l);
-    };
-    const range = (val: number, min: number, max: number, step: number, set: (v: number) => void, key: string) => {
-        const i = document.createElement("input");
-        Object.assign(i, { type: "range", min, max, step, value: String(val) });
-        i.addEventListener("input", () => {
-            set(Number(i.value));
-            onChange(key);
-        });
-        return i;
-    };
-    const check = (val: boolean, set: (v: boolean) => void, key: string) => {
-        const i = document.createElement("input");
-        i.type = "checkbox";
-        i.checked = val;
-        i.addEventListener("change", () => {
-            set(i.checked);
-            onChange(key);
-        });
-        return i;
-    };
-    const head = (t: string) => {
-        const h = document.createElement("h3");
-        h.textContent = t;
-        f.append(h);
-    };
-
-    head("Sound");
-    row(
-        "Music",
-        range(o.music, 0, 1, 0.05, (v) => (o.music = v), "volume")
-    );
-    row(
-        "Effects",
-        range(o.sfx, 0, 1, 0.05, (v) => (o.sfx = v), "volume")
-    );
-
-    head("Display");
-    const tier = document.createElement("select");
-    for (const [v, t] of [
-        // main.ts sets data-tier to the tier this boot runs.
-        ["auto", `Auto (${document.documentElement.dataset.tier ?? "recommended"})`],
-        ["high", "High"],
-        ["mobile-high", "Mobile high"],
-        ["mid", "Medium"],
-        ["low", "Low"],
-    ])
-        tier.add(new Option(t, v, false, o.tier === v));
-    tier.addEventListener("change", () => {
-        o.tier = tier.value as Options["tier"];
-        onChange("tier");
-    });
-    row("Quality", tier, "Applies after reload");
-    row(
-        "Colour-blind minimap",
-        check(o.colourBlind, (v) => (o.colourBlind = v), "colourBlind")
-    );
-    row(
-        "Show best-run ghost",
-        check(o.ghost, (v) => (o.ghost = v), "ghost")
-    );
-
-    head("Controls");
-    row(
-        "Stick thrust point",
-        range(o.stickThrust, 0.6, 0.95, 0.05, (v) => (o.stickThrust = v), "stick"),
-        "How far the touch / gamepad stick is pushed before it also thrusts"
-    );
-    if (isTouch)
-        row(
-            "Left-handed layout",
-            check(o.lefty, (v) => (o.lefty = v), "lefty"),
-            "Joystick on the right, thrust, fire and shield on the left"
-        );
-    row(
-        "Hints on early planets",
-        check(o.hints, (v) => (o.hints = v), "hints")
-    );
-
-    head("Assists");
-    row(
-        "Slower game (75%)",
-        check(o.assist.slow, (v) => (o.assist.slow = v), "assist")
-    );
-    row(
-        "Auto-level near the ground",
-        check(o.assist.autoLevel, (v) => (o.assist.autoLevel = v), "assist")
-    );
-    row(
-        "Shield uses no fuel",
-        check(o.assist.freeShield, (v) => (o.assist.freeShield = v), "assist")
-    );
-    return f;
 }
 
 // ---- How to play ------------------------------------------------------------------------------
@@ -412,27 +305,6 @@ export function wireCarousels(root: HTMLElement) {
         );
         show();
     }
-}
-
-// ---- High scores ------------------------------------------------------------------------------
-
-/** A high-score table as a ranked list; `mine` (the row just signed) is highlighted. */
-export function scoresBody(rows: ScoreRow[], mine?: ScoreRow, empty = "No scores yet. Be the first on the board.") {
-    if (!rows.length) return `<p class="cr-note">${esc(empty)}</p>`;
-    const li = (r: ScoreRow) =>
-        `<li${r === mine ? ` class="mine"` : ""}><span>${esc(r.username)}</span><em>${esc(r.level_reached ?? "")}</em><b>${r.score.toLocaleString()}</b></li>`;
-    return `<ol class="scores">${rows.map(li).join("")}</ol>`;
-}
-
-/** The call-sign form shown at game over; `made` names the table(s) the score makes. */
-export function nameForm(score: number, made: string, name: string, maxLength: number) {
-    const form = document.createElement("form");
-    form.className = "name-form";
-    form.innerHTML = `<p class="cr-note">${score.toLocaleString()} points makes ${esc(made)}. Sign it, pilot.</p>
-<label for="hs-name">Call sign</label>
-<input id="hs-name" name="name" maxlength="${maxLength}" autocomplete="nickname" spellcheck="false" required />`;
-    form.querySelector("input")!.value = name;
-    return form;
 }
 
 // ---- Planet summary ---------------------------------------------------------------------------
