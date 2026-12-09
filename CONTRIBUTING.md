@@ -266,6 +266,7 @@ Above `exitY` with the pod and/or a critical reactor, the planet completes: the 
 - **Camera**: perspective, 50° FOV, z = `CAM_Z` 34 (30 / aspect on portrait screens). It chases `ship + 0.3·velocity` with exponential smoothing (`1 − e^(−4dt)`) and sits 4 units below its look-at point, so floors show their tops and tunnels read as 3D. `fx.shake` jitters the look-at target. Landscape screens see a fixed height (31.7 units) and portrait screens a fixed width (28 units, `z = 30 / aspect`, for aspects down to 0.5), so the other dimension follows the screen shape: going full screen or showing the browser bars changes how much is visible. The chase target is therefore **clamped** so the view never passes the rock built `MARGIN` (12) cells beyond the planet's sides and bottom, using the visible half-size at the rock's back faces for the current aspect. `resize()` (on every window resize, which full screen and rotation fire) updates the aspect.
 - **Lights**: a hemisphere light, a directional sun that follows the ship (`ship + (−12, 30, 36)`), a cyan light riding 7 units in front of the ship (brighter when thrusting), a pulsing reactor light, and the explosion flash.
 - **What glows**: ACES Filmic tone mapping. "Neon" materials use `toneMapped: false` with HDR colours (channels above 1), so they cross the bloom threshold (0.82) while lit surfaces mostly don't. That one rule decides what glows.
+- **Lens vignette** (every tier but low): during play a static CSS radial gradient over the canvas (`#app::after`) darkens the corners slightly, drawing the eye to the ship; no render pass. `#vignette` is the separate danger glow.
 - **Depth**: rock voxels and the back wall darken with depth (`depthFade`, to about 55% at the planet's floor), so a deep planet's bottom feels deep. The back wall is also desaturated (HSL −0.35) so strongly tinted themes such as Sulphur don't haze the tunnels. A faint horizon band of the planet's neon sits far back behind the surface line.
 - **Landing dip**: `landed(strength)` gives the camera a short downward dip on a clean landing.
 - **Pod zoom**: within `POD_NEAR` (14) of an unlatched pod the camera eases back to `POD_ZOOM` (1.25×) its distance, so lining up the beam is easier.
@@ -320,10 +321,10 @@ Fixture effects (all in `models.ts`):
 
 ### 7.5 Post-processing and shadows
 
-- `EffectComposer` renders into a **`HalfFloat` render target with MSAA samples** from the tier (4 / 2 / 2 / 0). The canvas itself has no MSAA: with post-processing the canvas buffer is only a copy target, so its MSAA would cost memory and fill without anti-aliasing anything. HalfFloat keeps HDR neon above 1 for bloom.
+- `EffectComposer` renders into a **`HalfFloat` render target with MSAA samples** from the tier (4 / 2 / 2 / 0). The canvas itself has no MSAA: with post-processing the canvas buffer is only a copy target, so its MSAA would cost memory and fill without anti-aliasing anything. HalfFloat keeps HDR neon above 1 for bloom; a GPU that can't render to half floats (no `EXT_color_buffer_half_float` / `_float`, some old phones) gets an 8-bit target instead, so neon clips a little but the game still draws.
 - Passes: `RenderPass` → `UnrealBloomPass` (strength 0.75, radius 0.38, threshold 0.82; off on low) → heat shimmer (high tier, `shimmer`) → `OutputPass` (tone mapping, sRGB).
 - **Heat shimmer**: a `ShaderPass` that ripples the image within ~1.3 units of the engine (projected to the screen each frame), easing in while thrusting. It's disabled whenever its strength is near zero, so it costs nothing at rest; `warmup()` enables it once to compile it.
-- **Shadows** (high and mobile-high): the sun casts a PCF shadow map (`radius 3` blur; r185 deprecates `PCFSoftShadowMap`) of 4096² or 1024², with a ±32-unit frustum that follows the ship. Rock casts and receives, the back wall receives, and the ship, pod, turrets and reactor cast. The ship and pod throw shadows onto the tunnel's back wall.
+- **Shadows** (high and mobile-high): the sun casts a PCF shadow map (`radius 3` blur; r185 deprecates `PCFSoftShadowMap`) of 4096² or 1024², with a ±32-unit frustum that follows the ship. Rock casts and receives, the back wall receives, and the ship, pod, turrets and reactor cast. The ship and pod throw shadows onto the tunnel's back wall. On mobile-high the map re-renders every other frame (`shadowEvery` 2: half the shadow cost for a frame's lag, invisible at 60 fps); high re-renders it every frame.
 
 ## 8. Effects (`fx/effects.ts`)
 
@@ -362,17 +363,17 @@ All colours live here. No other module hard-codes one; the only exceptions are t
 
 A reduced version of the sibling voxel-planet project's scheme, with four tiers:
 
-Each tier also sets a render cap and an idle rate (`maxFps` / `idleFps`): high uncapped / 30, mobile-high 60 / 20, mid 60 / 20, low 60 / 15 (§14.2).
+Each tier also sets a render cap and an idle rate (`maxFps` / `idleFps`): high uncapped / 30, mobile-high 60 / 20, mid 60 / 20, low 60 / 15 (§14.2); a **pixel budget** (`maxPixels`: high 8.9 MP ≈ 4K, mobile-high and mid 2.6 MP, low 2.1 MP): `View.resize()` lowers the pixel ratio below `dprCap` (to 0.75 at the least) when the drawing buffer would exceed it, so a 12.9" iPad Pro (2.6 MP instead of 3.1), a 5K iMac (8.9 instead of 14.7) or an iGPU laptop on a 4K screen (2.6 instead of 8.3) doesn't multiply the fill cost of every pass, while 1080p screens and phones are unchanged; and `shadowEvery` (§7.5). A 1080p screen fits every tier's budget at 1×; a check asserts it.
 
-| Tier          | Typical hardware                                                                                 | DPR | MSAA | Bloom | Shadows | Bump | Dust | Particles | Build ms |
-| ------------- | ------------------------------------------------------------------------------------------------ | --- | ---- | ----- | ------- | ---- | ---- | --------- | -------- |
-| `high`        | desktop discrete GPU (GTX 1650+, RTX, RX), Apple Silicon Mac                                     | 2   | 4×   | ✓     | 4096    | ✓    | 500  | 3000      | 8        |
-| `mobile-high` | Galaxy S22 class (Adreno 7xx, Xclipse), Mali-G710+, every WebGL2 iPad / iPhone                   | 1.5 | 2×   | ✓     | 1024    | ✓    | 200  | 2000      | 5        |
-| `mid`         | Iris Xe, Radeon / Vega iGPU, Arc iGPU, GTX 1050 / MX; 2019–21 phones (Adreno 630–6xx, Mali-G76+) | 1.5 | 2×   | ✓     | –       | –    | –    | 2000      | 5        |
-| `low`         | Intel UHD / HD, budget phones (Adreno < 630, Mali-G5x), software GL, ≤ 2 GB RAM                  | 1   | –    | –     | –       | –    | –    | 900       | 3        |
+| Tier          | Typical hardware                                                                                             | DPR | MSAA | Bloom | Shadows | Bump | Dust | Particles | Build ms |
+| ------------- | ------------------------------------------------------------------------------------------------------------ | --- | ---- | ----- | ------- | ---- | ---- | --------- | -------- |
+| `high`        | desktop discrete GPU (GTX 1650+, RTX, RX), Apple Silicon Mac                                                 | 2   | 4×   | ✓     | 4096    | ✓    | 500  | 3000      | 8        |
+| `mobile-high` | Galaxy S22 class (Adreno 7xx, Xclipse), Mali-G710+, every WebGL2 iPad / iPhone                               | 1.5 | 2×   | ✓     | 1024    | ✓    | 200  | 2000      | 5        |
+| `mid`         | Iris Xe, Radeon / Vega iGPU, Arc iGPU, GTX 1050 / MX, Intel Macs; 2019–21 phones (Adreno 630–6xx, Mali-G76+) | 1.5 | 2×   | ✓     | –       | ✓    | 150  | 2000      | 5        |
+| `low`         | Intel UHD / HD, budget phones (Adreno < 630, Mali-G5x), software GL, ≤ 2 GB RAM                              | 1   | –    | –     | –       | –    | –    | 900       | 3        |
 
 - `detectTier()` opens a throwaway WebGL2 context with `powerPreference: 'high-performance'` (the same as the real renderer, so hybrid laptops are judged on the GPU actually used), reads `UNMASKED_RENDERER_WEBGL`, and releases the context. It returns `'none'` without WebGL2, and boot then explains why instead of failing obscurely.
-- Mobile is detected by user agent, plus `maxTouchPoints > 1` on a "Macintosh" UA (iPadOS). Safari reports every Apple GPU as "Apple GPU", so all iPads and iPhones get mobile-high and the governor catches the oldest.
+- Mobile is detected by user agent, plus `maxTouchPoints > 1` on a "Macintosh" UA (iPadOS). Safari reports every Apple GPU as "Apple GPU", so all iPads and iPhones get mobile-high and the governor catches the oldest. On a Mac it means Apple Silicon (8+ cores: high) or an Intel Mac (fewer: mid, since its UHD / Iris GPU can't carry the high tier). WebGL2 is checked before a `?tier=` or Options override applies, so a forced tier never hides a missing WebGL2.
 - `classifyGpu(probe)` is pure and asserted against real renderer strings back to about 2017–19 (GTX 1050, MX250, UHD 620, Vega 8, Galaxy S10 Adreno 640 / Mali-G76, budget Adreno 618 / Mali-G52) as well as current devices (§15). The Options **Quality** setting overrides it (applied on reload), and `?tier=high|mobile-high|mid|low` overrides both.
 
 ### 10.2 The frame-time governor (`main.ts`)
@@ -381,12 +382,14 @@ The tier is a guess; the governor corrects it on the device. While playing, it k
 
 ### 10.3 Stutter and freeze avoidance
 
-- **Shader warm-up**: `View.warmup()` makes every normally-hidden object visible (flame, shield, rod, beam and cone, ghost, shockwave rings, one debris instance), adds one of every fixture model (so mines, gates and a critical reactor's lightning, which first appear on later planets, are compiled at boot), enables the shimmer pass, runs `renderer.compileAsync` plus one composer render (post-processing programs and targets), then restores visibility. Without it, the first thrust, shield or explosion would stall on a shader compile mid-game.
+- **Shader warm-up**: `View.warmup()` makes every normally-hidden object visible (flame, shield, rod, beam and cone, ghost, shockwave rings, one debris instance), adds one of every fixture model (so mines, gates and a critical reactor's lightning, which first appear on later planets, are compiled at boot), enables the shimmer pass, runs `renderer.compileAsync` (in parallel where `KHR_parallel_shader_compile` exists), yields a task, then one composer render (post-processing programs and targets), then restores visibility. Without it, the first thrust, shield or explosion would stall on a shader compile mid-game.
 - **Streamed rock** (§7.2): planet changes cost a few milliseconds per frame instead of one long freeze.
 - **Shared materials** across planets: no recompiles on a new planet.
 - **No per-frame allocation** in `View`, `Effects` or the bullet update, which keeps the garbage collector quiet.
 - **HUD writes only on change** (`hud.ts`): identical text or style writes still trigger style recalculation, which shows up as jank on phones.
 - **Minimap at 15 Hz**, not every frame.
+- **Resize events** only mark a resize due; the next `sync()` applies it once, so a burst (rotation, browser bars, entering full screen) reallocates the multisampled targets once.
+- **No per-frame searches**: mines keep their eye and halo materials from `build()` rather than looking them up by name every frame.
 - **Lost WebGL context** (GPU reset, driver update, memory pressure on phones): reload once automatically; a second loss within a minute shows a message instead of looping.
 
 ## 11. Input (`player/input.ts`)
@@ -475,11 +478,11 @@ A check asserts the mobile caps and that every tier idles below its cap.
 
 ### 14.3 Boot
 
-`startup()` is an async sequence with a frame yield between steps, so the bar paints and the page stays responsive:
+`startup()` is an async sequence with a frame yield between steps (a task in a hidden tab, which gets no animation frames, so a game opened in a background tab still finishes loading), so the bar paints and the page stays responsive:
 
 1. **Igniting engines**: `detectTier()` (Options override, or a no-WebGL2 message), `new View`, context-loss watch.
 2. **Charting planet 1**: the attract `Game`.
-3. **Building caves**: the first `sync` builds the cheap parts and queues the rock; then the rock is built in **~12 ms slices with a frame yield and a bar update between each**, instead of one long task. On a phone the whole planet takes a few hundred milliseconds, which in one go would freeze the bar and the splash animation.
+3. **Building caves**: `view.prime()` builds the cheap parts and queues the rock without drawing anything (a first `sync` would render, and stall on compiling every shader synchronously before the warm-up could compile them in parallel); then the rock is built in **~12 ms slices with a frame yield and a bar update between each**, instead of one long task. On a phone the whole planet takes a few hundred milliseconds, which in one go would freeze the bar and the splash animation.
 4. **Warming shaders**: `view.warmup()` (§10.3).
 5. **Loading fonts**: `document.fonts.ready`, capped at 1.5 s, so menu labels don't reflow when the web font arrives.
 

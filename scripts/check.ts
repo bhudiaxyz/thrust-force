@@ -166,12 +166,22 @@ for (let n = 1; n <= 100; n++) {
         assert.equal(TIER_SETTINGS[k].maxFps, 60, `${k} caps at 60`);
     for (const [k, s] of Object.entries(TIER_SETTINGS))
         assert.ok(s.idleFps > 0 && (s.maxFps === 0 || s.idleFps < s.maxFps), `${k}: idleFps below the cap`);
+    // Fill budget: a 1080p-class phone or laptop screen fits every tier at a 1x ratio, and the
+    // budgets never grow as tiers get cheaper; shadows refresh at least every other frame.
+    const order = ["high", "mobile-high", "mid", "low"] as const;
+    for (let i = 0; i < order.length; i++) {
+        const s = TIER_SETTINGS[order[i]];
+        assert.ok(s.maxPixels >= 1920 * 1080 && s.shadowEvery >= 1 && s.shadowEvery <= 2, `${order[i]}: budget`);
+        if (i) assert.ok(s.maxPixels <= TIER_SETTINGS[order[i - 1]].maxPixels, `${order[i]}: budget grows`);
+    }
     // Desktop / laptop.
     assert.equal(t("ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Direct3D11)"), "high");
     assert.equal(t("ANGLE (NVIDIA, NVIDIA GeForce GTX 1650 Direct3D11)"), "high");
     assert.equal(t("ANGLE (NVIDIA, NVIDIA GeForce GTX 1050 Ti Direct3D11)"), "mid"); // 2016 entry discrete
     assert.equal(t("ANGLE (NVIDIA, NVIDIA GeForce MX250 Direct3D11)"), "mid"); // 2019 laptop
     assert.equal(t("Apple M1"), "high");
+    assert.equal(t("Apple GPU", false, 8), "high"); // Safari on Apple Silicon (8+ cores)
+    assert.equal(t("Apple GPU", false, 4), "mid"); // Safari on an Intel Mac (UHD / Iris)
     assert.equal(t("ANGLE (Intel, Intel(R) Iris(R) Xe Graphics Direct3D11)"), "mid");
     assert.equal(t("ANGLE (AMD, AMD Radeon(TM) Vega 8 Graphics Direct3D11)"), "mid"); // 2018-19 Ryzen laptop
     assert.equal(t("ANGLE (Intel, Intel(R) UHD Graphics 620 Direct3D11)"), "low"); // 2017-19 laptop

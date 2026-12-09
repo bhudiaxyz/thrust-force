@@ -8,7 +8,8 @@
  *   effects and haptics, and drives one frame at a time.
  *
  * Operations
- *   - boot(): splash steps, each yielding a frame — "Igniting engines" (detectTier with the
+ *   - boot(): splash steps, each yielding a frame (a task in a hidden tab, so boot finishes in the
+ *     background too) — "Igniting engines" (detectTier with the
  *     Options override, new View), "Charting planet 1" (attract Game), "Building caves" (rock in
  *     ~12 ms slices, a frame and a bar update between each), "Warming shaders" (View.warmup),
  *     "Loading fonts" (document.fonts.ready, capped at 1.5 s). Then the main menu.
@@ -849,8 +850,12 @@ function govern(now: number, g: Game) {
 
 // ---- Boot -------------------------------------------------------------------------------------
 
+/**
+ * Yield to the browser: the next animation frame (so the splash paints), or, in a hidden tab
+ * (which gets no animation frames), the next task, so boot still finishes in the background.
+ */
 function nextFrame() {
-    return new Promise(requestAnimationFrame);
+    return new Promise<void>((r) => (document.hidden ? setTimeout(r) : requestAnimationFrame(() => r())));
 }
 
 /** Show boot step i (progress k within it, 0..1), then yield a frame so the bar paints. */
@@ -901,7 +906,9 @@ async function startup() {
         await step(2);
         // Rock in ~12 ms slices with a frame between, so the bar moves and the splash stays
         // animated even on a phone where the whole planet takes a few hundred ms to build.
-        view.sync(attract, 0); // cheap parts now; rock chunks queued
+        // prime(), not sync(): nothing is drawn until warmup() has compiled the shaders in
+        // parallel, so no frame stalls on a synchronous compile.
+        view.prime(attract); // cheap parts now; rock chunks queued
         const total = view.pendingChunks;
         while (view.pendingChunks > 0) {
             view.pump(12, attract.ship.y);

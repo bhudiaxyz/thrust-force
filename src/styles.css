@@ -37,6 +37,20 @@ body {
 #app canvas {
     display: block;
 }
+/* A subtle lens vignette over play (every tier but low): it pulls the eye to the ship at the
+ * centre. Static CSS over the canvas, so no extra render pass; #vignette (below) is the separate
+ * danger glow. */
+html:not([data-tier="low"]) body.playing #app::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    background: radial-gradient(
+        ellipse at center,
+        transparent 58%,
+        color-mix(in srgb, var(--bg) 45%, transparent) 100%
+    );
+}
 
 [hidden] {
     display: none !important;

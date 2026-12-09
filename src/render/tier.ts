@@ -8,8 +8,9 @@
  *                  cave dust, bloom, DPR 2
  *     mobile-high  flagship phone / tablet (Galaxy S22 class: Adreno 7xx, Xclipse; any WebGL2
  *                  iPad / iPhone): 2x MSAA, 1024 shadows, bump, bloom, DPR 1.5
- *     mid          modern integrated laptop GPU (Iris Xe, Radeon iGPU, Arc), 2019-21 phones
- *                  (Adreno 630-6xx, Mali-G76+): 2x MSAA, bloom, DPR 1.5, no shadows
+ *     mid          modern integrated laptop GPU (Iris Xe, Radeon iGPU, Arc), Intel Macs, 2019-21
+ *                  phones (Adreno 630-6xx, Mali-G76+): 2x MSAA, bloom, bump relief, cave dust,
+ *                  DPR 1.5, no shadows
  *     low          older Intel UHD/HD, budget phones, software GL, <= 2 GB RAM: no MSAA, no
  *                  bloom, DPR 1, fewer particles
  *
@@ -20,9 +21,12 @@
  *     Software renderers and low memory always go low. Mobile is judged by GPU family; desktop
  *     by discrete-GPU name patterns, then modern iGPU names; unknown renderers fall back on
  *     core count.
- *   - detectTier(): `?tier=high|mobile-high|mid|low` override, else probes a throwaway WebGL2
- *     context (high-performance, like the real renderer) for UNMASKED_RENDERER_WEBGL, releases
- *     it, and classifies. Returns 'none' when WebGL2 is unavailable, so boot can explain why.
+ *   - detectTier(): probes a throwaway WebGL2 context (high-performance, like the real
+ *     renderer) for UNMASKED_RENDERER_WEBGL and releases it; returns 'none' without WebGL2 (even
+ *     when a tier is forced), so boot can explain why; then `?tier=high|mobile-high|mid|low`,
+ *     the Options choice, or the classifier picks the tier.
+ *   - Safari reports every Mac as "Apple GPU": 8+ cores (Apple Silicon) is high, fewer (Intel
+ *     Macs) mid.
  *
  * Usage
  *   main.ts: const tier = detectTier(); new View(el, TIER_SETTINGS[tier]). The tier is also
@@ -61,6 +65,14 @@ export interface TierSettings {
     /** Main-thread ms per frame for streaming rock chunks after a planet loads. */
     buildMs: number;
     /**
+     * Drawing-buffer budget in pixels: the pixel ratio drops below dprCap (to 0.75 at the least)
+     * when width × height × ratio² would exceed it, so a large tablet or a 4K laptop screen
+     * doesn't multiply the fill cost of every pass.
+     */
+    maxPixels: number;
+    /** Re-render the shadow map every Nth frame (2 on phones: half the shadow cost, a frame's lag). */
+    shadowEvery: number;
+    /**
      * Render-rate cap in fps (0 = the display's own rate). Phones and tablets hold 60 even on
      * 90 / 120 Hz screens: the game steps at a fixed 120 Hz, so extra frames only cost heat and
      * battery.
@@ -85,6 +97,8 @@ export const TIER_SETTINGS: Record<Tier, TierSettings> = {
         buildMs: 8,
         maxFps: 0,
         idleFps: 30,
+        maxPixels: 8_900_000,
+        shadowEvery: 1,
     },
     "mobile-high": {
         dprCap: 1.5,
@@ -100,21 +114,25 @@ export const TIER_SETTINGS: Record<Tier, TierSettings> = {
         buildMs: 5,
         maxFps: 60,
         idleFps: 20,
+        maxPixels: 2_600_000,
+        shadowEvery: 2,
     },
     mid: {
         dprCap: 1.5,
         msaa: 2,
         bloom: true,
         shadowMap: 0,
-        bump: false,
+        bump: true,
         shimmer: false,
-        dust: 0,
+        dust: 150,
         clumps: 20,
         particles: 2000,
         stars: 1200,
         buildMs: 5,
         maxFps: 60,
         idleFps: 20,
+        maxPixels: 2_600_000,
+        shadowEvery: 1,
     },
     low: {
         dprCap: 1,
@@ -130,6 +148,8 @@ export const TIER_SETTINGS: Record<Tier, TierSettings> = {
         buildMs: 3,
         maxFps: 60,
         idleFps: 15,
+        maxPixels: 2_100_000,
+        shadowEvery: 1,
     },
 };
 
@@ -157,7 +177,10 @@ export function classifyGpu(p: GpuProbe): Tier {
     if (p.cores <= 2) return "low";
     // Entry-level / old discrete GPUs (GTX 9xx, 1030-1050, MX, GT): mid rather than high.
     if (/gtx ?(9\d\d|10[3-5]0)|\bmx ?\d{2,3}\b|\bgt ?\d{3,4}\b|rx ?5[56]0\b/.test(r)) return "mid";
-    if (/nvidia|geforce|rtx|radeon (rx|pro)|\brx ?\d{3,4}|apple m\d|apple gpu|arc\(tm\) a\d{3}/.test(r)) return "high";
+    // Safari reports every Mac GPU as "Apple GPU": Apple Silicon has 8+ cores, Intel Macs (UHD /
+    // Iris) mostly fewer.
+    if (/apple gpu/.test(r)) return p.cores >= 8 ? "high" : "mid";
+    if (/nvidia|geforce|rtx|radeon (rx|pro)|\brx ?\d{3,4}|apple m\d|arc\(tm\) a\d{3}/.test(r)) return "high";
     if (/arc|iris|radeon|vega/.test(r)) return "mid";
     if (/intel/.test(r)) return "low";
     return p.cores >= 8 ? "mid" : "low";
@@ -165,9 +188,6 @@ export function classifyGpu(p: GpuProbe): Tier {
 
 /** `?tier=` wins, then the Options override, then the GPU probe. */
 export function detectTier(preferred?: Tier): Tier | "none" {
-    const forced = new URLSearchParams(location.search).get("tier");
-    if (forced && forced in TIER_SETTINGS) return forced as Tier;
-    if (preferred && preferred in TIER_SETTINGS) return preferred;
     let renderer = "";
     try {
         const gl = document.createElement("canvas").getContext("webgl2", { powerPreference: "high-performance" });
@@ -178,6 +198,10 @@ export function detectTier(preferred?: Tier): Tier | "none" {
     } catch {
         return "none";
     }
+    // Overrides only once WebGL2 is known to work, so a forced tier can't hide a missing WebGL2.
+    const forced = new URLSearchParams(location.search).get("tier");
+    if (forced && forced in TIER_SETTINGS) return forced as Tier;
+    if (preferred && preferred in TIER_SETTINGS) return preferred;
     const ua = navigator.userAgent;
     const mobile = /Mobi|Android|iPad|iPhone/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
     return classifyGpu({

@@ -40,7 +40,12 @@
  *   - burst() / explode(): delegate to Effects (sparks; layered voxel explosions).
  *   - degrade(): one step down in cost (DPR → shadows → bloom); returns false when nothing is
  *     left. Called by main.ts's frame-time governor.
- *   - resize(): on window resize.
+ *   - resize(): sizes the canvas and targets; the pixel ratio is the tier's dprCap, lowered to
+ *     keep within maxPixels (big tablets, 4K laptops) and by degrade(). Window resize events
+ *     only mark it due; the next sync() applies it once.
+ *   - prime(game): builds the planet without rendering (boot: stream rock, then warm up).
+ *   - Shadows re-render every ts.shadowEvery frames (2 on mobile-high). The composer renders to
+ *     HalfFloat where the GPU supports it, else 8-bit.
  *   - The back wall is desaturated (HSL −0.35) so strongly tinted themes (Sulphur) don't haze.
  *   - Depth: rock and the back wall darken with depth (depthFade, to ~55% at the floor); a faint
  *     horizon glow band in the planet's neon sits behind the surface line.
@@ -189,7 +194,12 @@ export class View {
     private reactor = new THREE.Group();
     private pads: THREE.Mesh[] = [];
     private beacons: ReturnType<typeof beaconModel>[] = [];
-    private mines: THREE.Group[] = [];
+    private mines: { grp: THREE.Group; eye: THREE.MeshBasicMaterial; halo: THREE.SpriteMaterial }[] = [];
+    /** Pixel-ratio ceiling: the device's, capped by the tier, lowered by degrade(). */
+    private dprLimit: number;
+    /** A resize waits for the next sync, so a burst of events reallocates the targets once. */
+    private resizeDue = false;
+    private frameNo = 0;
     private gates: { beam: THREE.Mesh; mat: THREE.MeshBasicMaterial }[] = [];
     private ghost = new THREE.Group();
     private ghostPose: { x: number; y: number; a: number } | null = null;
@@ -222,7 +232,7 @@ export class View {
             stencil: false,
             powerPreference: "high-performance",
         });
-        this.renderer.setPixelRatio(Math.min(devicePixelRatio, ts.dprCap));
+        this.dprLimit = Math.min(devicePixelRatio, ts.dprCap);
         this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
         parent.appendChild(this.renderer.domElement);
 
@@ -232,6 +242,7 @@ export class View {
         if (ts.shadowMap > 0) {
             this.renderer.shadowMap.enabled = true;
             this.renderer.shadowMap.type = THREE.PCFShadowMap; // PCFSoft is deprecated in r185
+            this.renderer.shadowMap.autoUpdate = ts.shadowEvery <= 1;
             this.sun.shadow.radius = 3; // PCF blur, for soft edges
             this.sun.castShadow = true;
             this.sun.shadow.mapSize.set(ts.shadowMap, ts.shadowMap);
@@ -319,8 +330,14 @@ export class View {
         this.rockMat = rockMaterial(ts.bump);
         this.rockMat.userData.shared = this.stripMat.userData.shared = true;
 
-        // HalfFloat keeps HDR neon above 1 for bloom; samples = MSAA on WebGL2.
-        const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: ts.msaa });
+        // HalfFloat keeps HDR neon above 1 for bloom; samples = MSAA on WebGL2. A GPU that can't
+        // render to half floats (some old phones) gets 8-bit: neon clips a little, but it draws.
+        const ext = this.renderer.extensions;
+        const hdr = ext.has("EXT_color_buffer_half_float") || ext.has("EXT_color_buffer_float");
+        const target = new THREE.WebGLRenderTarget(1, 1, {
+            type: hdr ? THREE.HalfFloatType : THREE.UnsignedByteType,
+            samples: ts.msaa,
+        });
         this.composer = new EffectComposer(this.renderer, target);
         this.composer.addPass(new RenderPass(this.scene, this.camera));
         this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.75, 0.38, 0.82);
@@ -332,12 +349,16 @@ export class View {
         }
         this.composer.addPass(new OutputPass());
         this.resize();
-        addEventListener("resize", () => this.resize());
+        addEventListener("resize", () => (this.resizeDue = true));
     }
 
     resize() {
+        this.resizeDue = false;
         const w = innerWidth,
             h = innerHeight;
+        // Pixel budget: big tablets and 4K laptop screens would otherwise multiply every pass.
+        const budget = Math.sqrt(this.ts.maxPixels / Math.max(1, w * h));
+        this.renderer.setPixelRatio(Math.max(0.75, Math.min(this.dprLimit, budget)));
         this.renderer.setSize(w, h);
         this.composer.setPixelRatio(this.renderer.getPixelRatio());
         this.composer.setSize(w, h);
@@ -490,7 +511,9 @@ export class View {
         this.mines = lv.mines.map(() => {
             const g = mineModel();
             this.levelGroup.add(g);
-            return g;
+            const eye = (g.getObjectByName("eye") as THREE.Mesh).material as THREE.MeshBasicMaterial;
+            const halo = (g.getObjectByName("halo") as THREE.Sprite).material;
+            return { grp: g, eye, halo };
         });
 
         // Laser gates: emitters at both ends, a beam between (shown while on, flickering just before).
@@ -521,6 +544,14 @@ export class View {
         this.reactor.visible = true;
         this.builtFor = lv;
         this.fx.reset();
+    }
+
+    /**
+     * Build a game's planet (cheap parts now, rock queued for pump()) without rendering, so boot can
+     * stream the rock and compile shaders in parallel (warmup) before the first frame is drawn.
+     */
+    prime(g: Game) {
+        if (g.level !== this.builtFor) this.build(g.level);
     }
 
     /** Rock chunks still queued for the current planet. */
@@ -637,6 +668,8 @@ export class View {
         this.scene.add(samples);
         if (this.shimmer) this.shimmer.enabled = true;
         await this.renderer.compileAsync(this.scene, this.camera);
+        await new Promise((r) => setTimeout(r)); // a breath for the page before the full frame
+        this.renderer.shadowMap.needsUpdate = true;
         this.composer.render(0); // also builds the post-processing programs and targets
         if (this.shimmer) this.shimmer.enabled = false;
         this.scene.remove(samples);
@@ -656,7 +689,7 @@ export class View {
     degrade(): boolean {
         const dpr = this.renderer.getPixelRatio();
         if (dpr > 1) {
-            this.renderer.setPixelRatio(Math.max(1, dpr - 0.25));
+            this.dprLimit = Math.max(1, dpr - 0.25);
             this.resize();
             return true;
         }
@@ -710,6 +743,7 @@ export class View {
     private tmpC = new THREE.Color();
 
     sync(g: Game, dt: number) {
+        if (this.resizeDue) this.resize();
         const lv = g.level;
         if (lv !== this.builtFor) this.build(lv);
         const s = g.ship;
@@ -798,7 +832,7 @@ export class View {
             b.tint(k <= g.checkpoint ? C.fixture.checkpointOn : C.fixture.checkpoint);
         });
         lv.mines.forEach((m, k) => {
-            const grp = this.mines[k];
+            const { grp, eye, halo } = this.mines[k];
             grp.visible = m.alive;
             if (!m.alive) return;
             grp.position.set(m.x, m.y, 0);
@@ -806,11 +840,10 @@ export class View {
             grp.rotation.y = this.time * 0.5;
             // Eye pulses faster when the mine is hunting (moved off its home spot).
             const hunting = Math.hypot(m.x - m.hx, m.y - m.hy) > 0.3;
-            const e = grp.getObjectByName("eye") as THREE.Mesh;
             const v = 0.5 + 0.5 * Math.sin(this.time * (hunting ? 14 : 3));
             const [r, gg, b] = C.fixture.mineEye;
-            (e.material as THREE.MeshBasicMaterial).color.setRGB(r * (0.3 + v), gg * (0.3 + v), b * (0.3 + v));
-            ((grp.getObjectByName("halo") as THREE.Sprite).material as THREE.SpriteMaterial).opacity = 0.3 + 0.4 * v;
+            eye.color.setRGB(r * (0.3 + v), gg * (0.3 + v), b * (0.3 + v));
+            halo.opacity = 0.3 + 0.4 * v;
         });
         lv.gates.forEach((gt, k) => {
             const { beam, mat } = this.gates[k];
@@ -913,6 +946,8 @@ export class View {
         setRockTime(this.rockMat, this.time);
         this.fx.update(dt, lv, c.x, c.y + 4, s.y < lv.h - 40);
 
+        if (this.ts.shadowEvery > 1 && this.frameNo++ % this.ts.shadowEvery === 0)
+            this.renderer.shadowMap.needsUpdate = true;
         this.composer.render(dt);
     }
 
