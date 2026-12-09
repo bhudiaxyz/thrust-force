@@ -591,6 +591,11 @@ function wireEvents() {
     $("pause-restart").addEventListener("click", restart);
     $("pause-share").addEventListener("click", share);
     $("pause-menu").addEventListener("click", showMenu);
+    // The run stays paused under the sheet; Done reopens the pause dialog.
+    $("pause-options").addEventListener("click", () => {
+        pauseEl.classList.remove("open");
+        options(() => (closeSheet(), setPause(true)));
+    });
     $("pause-mute").addEventListener("click", () => {
         toggleMute();
         setPause(true);

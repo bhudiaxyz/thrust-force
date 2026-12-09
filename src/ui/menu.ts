@@ -219,7 +219,8 @@ export function optionsBody(o: Options, onChange: (key: string) => void) {
     head("Display");
     const tier = document.createElement("select");
     for (const [v, t] of [
-        ["auto", "Auto (recommended)"],
+        // main.ts sets data-tier to the tier this boot runs.
+        ["auto", `Auto (${document.documentElement.dataset.tier ?? "recommended"})`],
         ["high", "High"],
         ["mobile-high", "Mobile high"],
         ["mid", "Medium"],
@@ -250,7 +251,7 @@ export function optionsBody(o: Options, onChange: (key: string) => void) {
         row(
             "Left-handed layout",
             check(o.lefty, (v) => (o.lefty = v), "lefty"),
-            "Stick on the right"
+            "Joystick on the right, thrust, fire and shield on the left"
         );
     row(
         "Hints on early planets",
