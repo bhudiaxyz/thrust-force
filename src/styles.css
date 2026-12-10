@@ -1333,11 +1333,11 @@ html:not([data-tier="low"]) body.playing #app::after {
         display: none;
     }
 }
-/* Short screens also scroll from the top rather than centre, and shed what the menu can't spare. */
+/* Short screens shed what the menu can't spare; the splash stays centred (safe centring above
+ * scrolls from the top only when it doesn't fit), as in bedrock-dash. */
 @media (max-height: 700px) {
     #boot {
-        place-items: start center;
-        padding: 12px 0 16px;
+        padding: 12px 0; /* even, so the centred splash sits exactly mid-screen */
     }
     #boot.ready .ls-controls /* beats the ready-state rule that shows it */ {
         display: none;
