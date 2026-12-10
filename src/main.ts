@@ -289,18 +289,18 @@ function showMenu() {
         ...(save.cleared > 0
             ? [{ label: "Continue", hint: `Planet ${next}: ${planetName(next)}`, action: () => startRun(next) }]
             : []),
-        { label: "New game", hint: "From planet 1", action: newGame },
-        { label: "Planet select", hint: `${save.cleared} cleared`, action: planetSelect },
+        { label: "New Game", hint: "From planet 1", action: newGame },
+        { label: "Planet Select", hint: `${save.cleared} cleared`, action: planetSelect },
         {
-            label: "Daily planet",
+            label: "Daily Planet",
             hint: save.daily[DAILY_KEY]
                 ? `Today's best ${save.daily[DAILY_KEY].toLocaleString()}`
                 : "Same for all today",
             action: () => startRun(DAILY_N, DAILY_SEED),
         },
-        { label: "High scores", action: () => highScores(showMenu) },
-        { label: "Hall of fame", action: () => void hallOfFame(showMenu) },
-        { label: "How to play", action: () => howto(showMenu) },
+        { label: "High Scores", action: () => highScores(showMenu) },
+        { label: "Hall of Fame", action: () => void hallOfFame(showMenu) },
+        { label: "How to Play", action: () => howto(showMenu) },
         {
             label: "Options",
             hint: Object.values(save.options.assist).some(Boolean) ? "Assist on" : undefined,

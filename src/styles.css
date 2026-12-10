@@ -758,7 +758,7 @@ html:not([data-tier="low"]) body.playing #app::after {
 .ls-menu {
     display: none;
     margin: 22px auto 0;
-    width: min(340px, 84vw);
+    width: min(300px, 84vw);
 }
 .ls-menu .menu-btn span {
     white-space: nowrap;
@@ -779,8 +779,10 @@ html:not([data-tier="low"]) body.playing #app::after {
     width: 100%;
     min-width: 0;
     margin: 0;
-    padding: 9px 18px; /* compact: the menu leaves the backdrop in view */
-    font-size: 11px;
+    padding: 8px 16px; /* compact: the menu leaves the backdrop in view */
+    font-size: 12px;
+    letter-spacing: 0.06em; /* Title Case labels (main.ts), not the splash's spaced capitals */
+    text-transform: none;
     animation: none;
 }
 .ls-menu .menu-btn small {
@@ -1268,7 +1270,7 @@ html:not([data-tier="low"]) body.playing #app::after {
  * phones (under 600 px) keep one column. */
 @media (min-width: 600px) {
     #boot.ready .ls-menu {
-        width: min(560px, 86vw);
+        width: min(520px, 86vw);
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 }
