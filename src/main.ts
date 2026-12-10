@@ -301,6 +301,7 @@ function showMenu() {
         { label: "High Scores", action: () => highScores(showMenu) },
         { label: "Hall of Fame", action: () => void hallOfFame(showMenu) },
         { label: "How to Play", action: () => howto(showMenu) },
+        // Options always comes last, here and in the pause dialog (AGENTS.md); add entries above.
         {
             label: "Options",
             hint: Object.values(save.options.assist).some(Boolean) ? "Assist on" : undefined,

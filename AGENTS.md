@@ -31,6 +31,7 @@ Instructions for coding agents working in this repository. Explicit user instruc
 - Follow existing conventions and reuse existing helpers before adding new ones (for example `solidAt` / `isRock` / `isAir` for every rock test, `glowSprite` and `lightning` in `render/models.ts`). Avoid abstractions for a single use.
 - No `any`, `@ts-ignore` or loosened compiler settings to make code compile. Use assertions only where the invariant is real.
 - Browser code: no Node-only APIs. Clean up listeners, observers, timers and GPU resources when their lifecycle ends (How to play's previews free their renderer on every page change). Avoid allocation and DOM queries in the frame loop.
+- **Options is always the last item** in every menu that offers it (the main menu in `showMenu()`, the pause dialog's `<nav>` in `index.html`), so players find it at the bottom. Add new entries above it.
 - Keep accessibility: focus indicators, labels, keyboard and gamepad navigation (menus are plain buttons, `ui/menu.ts`), 44 px touch targets, and `prefers-reduced-motion` (the splash and intro animations, the menu backdrop tour and the preview turntables stop).
 - Insert names and labels with `textContent` or the existing escaper (`esc` in `ui/menu.ts`), never raw HTML.
 - Don't add, remove or upgrade dependencies unless the task needs it.

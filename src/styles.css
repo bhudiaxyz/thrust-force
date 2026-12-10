@@ -262,11 +262,15 @@ html:not([data-tier="low"]) body.playing #app::after {
     text-align: center;
     padding: 0 32px;
 }
+/* Splash arrangement (after bedrock-dash and tribal-lands): the emblem centred on top, sized by
+ * --em (150 px, shrinking with the screen; everything inside scales with it), the two-line title,
+ * the rule, the tagline, the best score (always between the tagline and the menu), then the menu. */
 .ls-emblem {
+    --em: 150px;
     position: relative;
-    width: 96px;
-    height: 96px;
-    margin: 0 auto 36px;
+    width: var(--em);
+    height: var(--em);
+    margin: 0 auto 18px;
 }
 .ls-orbit {
     position: absolute;
@@ -278,7 +282,7 @@ html:not([data-tier="low"]) body.playing #app::after {
     box-shadow: 0 0 12px color-mix(in srgb, var(--cyan) 35%, transparent);
 }
 .ls-orbit--inner {
-    inset: 14px;
+    inset: 15%;
     border-color: color-mix(in srgb, var(--amber) 50%, transparent);
     transform: rotateY(68deg);
     animation-direction: reverse;
@@ -290,7 +294,7 @@ html:not([data-tier="low"]) body.playing #app::after {
  * breathes in time with the bob. */
 .ls-ship {
     position: absolute;
-    inset: 26px;
+    inset: 27%;
     overflow: visible;
     stroke-linejoin: round;
     filter: drop-shadow(0 0 2px #e6fbff) drop-shadow(0 0 6px var(--cyan)) drop-shadow(0 0 14px var(--cyan));
@@ -395,7 +399,7 @@ html:not([data-tier="low"]) body.playing #app::after {
     animation: pulse 2.4s ease-in-out infinite;
 }
 .ls-best {
-    margin-top: 28px;
+    margin-top: 20px; /* clear of the tagline above */
     font-family: var(--display);
     color: var(--amber);
     min-height: 1em;
@@ -464,13 +468,13 @@ html:not([data-tier="low"]) body.playing #app::after {
 }
 @keyframes ls-orbit-pod {
     from {
-        transform: rotate(0deg) translateX(48px) scale(1);
+        transform: rotate(0deg) translateX(calc(var(--em) / 2)) scale(1);
     }
     50% {
-        transform: rotate(180deg) translateX(48px) scale(0.7);
+        transform: rotate(180deg) translateX(calc(var(--em) / 2)) scale(0.7);
     }
     to {
-        transform: rotate(360deg) translateX(48px) scale(1);
+        transform: rotate(360deg) translateX(calc(var(--em) / 2)) scale(1);
     }
 }
 
@@ -754,11 +758,12 @@ html:not([data-tier="low"]) body.playing #app::after {
     }
 }
 
-/* Main menu (inside the splash once loaded). */
+/* Main menu (inside the splash once loaded): a compact, centred grid of identical buttons in two
+ * columns on every screen, as in bedrock-dash, so the touring planet stays in view around it. */
 .ls-menu {
     display: none;
     margin: 22px auto 0;
-    width: min(300px, 84vw);
+    width: min(520px, 86vw);
 }
 .ls-menu .menu-btn span {
     white-space: nowrap;
@@ -768,6 +773,7 @@ html:not([data-tier="low"]) body.playing #app::after {
  * wrap is cut short with an ellipsis instead of making its button taller. */
 #boot.ready .ls-menu {
     display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
     grid-auto-rows: 1fr;
 }
@@ -1265,55 +1271,82 @@ html:not([data-tier="low"]) body.playing #app::after {
     overflow-y: auto;
     place-items: safe center;
 }
-/* Main menu: two columns of compact buttons wherever there's the width (desktops, tablets either
- * way up, landscape phones), so it stays short and the touring planet shows below; portrait
- * phones (under 600 px) keep one column. */
-@media (min-width: 600px) {
-    #boot.ready .ls-menu {
-        width: min(520px, 86vw);
-        grid-template-columns: repeat(2, minmax(0, 1fr));
+/* Screens up to 820 px tall (laptops, tablets in landscape): a smaller emblem. */
+@media (max-height: 820px) {
+    .ls-emblem {
+        --em: 110px;
+        margin-bottom: 12px;
     }
 }
-/* Portrait phones: one column; buttons stay at the 44 px touch minimum with a tighter gap
- * (8 items ≈ 394 px), and below 700 px of height the splash above compacts too, so it fits down to
- * a 320 x 568 phone. Shorter than that, #boot scrolls and the scroll cues show. */
-@media (max-width: 599px) and (orientation: portrait) {
+/* Phones in portrait: the two columns share the width (narrower frame padding, smaller labels;
+ * hints give way first), the emblem shrinks, and at 700 px tall and under the subtitle goes. */
+@media (orientation: portrait) and (max-width: 600px) {
+    .ls-frame {
+        padding: 0 16px;
+    }
+    .ls-emblem {
+        --em: 96px;
+    }
     #boot.ready .ls-menu {
+        width: min(480px, calc(100vw - 32px));
         gap: 6px;
-        margin-top: 14px;
+        margin-top: 16px;
+    }
+    .ls-menu .menu-btn {
+        padding: 8px 10px;
+        gap: 6px;
+        font-size: 11px;
     }
 }
-/* Short screens (landscape phones, small portrait phones): the splash compacts so the whole menu
- * fits under the title. */
+@media (orientation: portrait) and (max-width: 600px) and (max-height: 700px) {
+    .ls-emblem {
+        --em: 64px;
+        margin-bottom: 8px;
+    }
+    .ls-rule {
+        margin: 12px auto 4px;
+    }
+    .ls-sub {
+        display: none;
+    }
+}
+/* Short screens (phones in landscape): the emblem sits small beside a one-line title, so the menu
+ * keeps the height; the rule, subtitle and control hints go. */
+@media (max-height: 560px) {
+    .ls-emblem {
+        --em: 56px;
+        display: inline-block;
+        vertical-align: middle;
+        margin: 0 14px 0 0;
+    }
+    .ls-title {
+        display: inline-block;
+        vertical-align: middle;
+        font-size: clamp(1.6rem, 7vmin, 2.4rem);
+    }
+    .ls-title span {
+        display: inline;
+        margin-left: 0.5em;
+    }
+    .ls-rule,
+    .ls-sub {
+        display: none;
+    }
+}
+/* Short screens also scroll from the top rather than centre, and shed what the menu can't spare. */
 @media (max-height: 700px) {
     #boot {
         place-items: start center;
         padding: 12px 0 16px;
     }
-    .ls-emblem {
-        width: 44px;
-        height: 44px;
-        margin-bottom: 10px;
-    }
-    .ls-orbit--inner {
-        inset: 7px;
-    }
-    .ls-ship {
-        inset: 12px;
-    }
-    .ls-title {
-        font-size: 1.8rem;
-    }
-    .ls-rule,
-    #boot.ready .ls-controls, /* beats the ready-state rule that shows it */
-    .ls-sub {
+    #boot.ready .ls-controls /* beats the ready-state rule that shows it */ {
         display: none;
     }
     #boot.ready .ls-menu {
         margin-top: 12px;
     }
     .ls-best {
-        margin-top: 8px;
+        margin-top: 14px;
     }
 }
 /* Comfortable tap targets on touch screens. */
